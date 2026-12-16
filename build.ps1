@@ -1,0 +1,124 @@
+﻿#Requires -Version 5.1
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$proj = Join-Path $root "TelemostJoin.Addin"
+$outDir = Join-Path $root "bin"
+$deploy = Join-Path $env:LOCALAPPDATA "TelemostJoin"
+New-Item -ItemType Directory -Force -Path $outDir, $deploy | Out-Null
+
+$csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$fx = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
+$outlook = (Get-ChildItem "C:\Windows\assembly\GAC_MSIL\Microsoft.Office.Interop.Outlook" -Recurse -Filter "*.dll" | Select-Object -First 1).FullName
+$office = (Get-ChildItem "C:\Windows\assembly\GAC_MSIL\Office" -Recurse -Filter "OFFICE.DLL" | Select-Object -First 1).FullName
+$extGac = "C:\Windows\assembly\GAC\Extensibility\7.0.3300.0__b03f5f7f11d50a3a\extensibility.dll"
+if (-not (Test-Path $csc)) { throw "csc not found: $csc" }
+if (-not $outlook) { throw "Outlook PIA not found in GAC" }
+if (-not $office) { throw "Office PIA not found in GAC" }
+if (-not (Test-Path $extGac)) { throw "Extensibility.dll not found: $extGac" }
+
+$dll = Join-Path $outDir "TelemostJoin.Addin.dll"
+$sources = @(
+    "Properties\AssemblyInfo.cs",
+    "Connect.cs",
+    "Services\AddinLog.cs",
+    "Services\JoinSettings.cs",
+    "Services\JoinState.cs",
+    "Services\TelemostLinks.cs",
+    "Services\JoinPlan.cs",
+    "Services\TelemostLauncher.cs",
+    "Services\AlarmSound.cs",
+    "Services\CalendarWatch.cs",
+    "UI\EarlyAlertForm.cs",
+    "UI\LateJoinForm.cs",
+    "UI\SettingsForm.cs"
+)
+$rsp = New-Object System.Collections.Generic.List[string]
+$rsp.Add("/target:library")
+$rsp.Add("/platform:x64")
+$rsp.Add("/optimize+")
+$rsp.Add('/out:"' + $dll + '"')
+foreach ($r in @("$fx\System.dll", "$fx\System.Core.dll", "$fx\System.Drawing.dll", "$fx\System.Windows.Forms.dll")) {
+    $rsp.Add('/reference:"' + $r + '"')
+}
+$rsp.Add('/link:"' + $outlook + '"')
+$rsp.Add('/link:"' + $office + '"')
+$rsp.Add('/reference:"' + $extGac + '"')
+foreach ($s in $sources) { $rsp.Add('"' + (Join-Path $proj $s) + '"') }
+$rspPath = Join-Path $outDir "build.rsp"
+[IO.File]::WriteAllLines($rspPath, $rsp)
+Push-Location $outDir
+try {
+    & $csc /noconfig /nologo "@build.rsp"
+    if ($LASTEXITCODE -ne 0) { throw "csc failed: $LASTEXITCODE" }
+}
+finally { Pop-Location }
+
+$smoke = Join-Path $outDir "TelemostJoin.Smoke.exe"
+$smokeRsp = New-Object System.Collections.Generic.List[string]
+$smokeRsp.Add("/target:exe")
+$smokeRsp.Add("/platform:anycpu")
+$smokeRsp.Add('/out:"' + $smoke + '"')
+$smokeRsp.Add('/reference:"' + $fx + '\System.dll"')
+$smokeRsp.Add('/reference:"' + $fx + '\System.Core.dll"')
+foreach ($s in @(
+    "Services\AddinLog.cs",
+    "Services\JoinSettings.cs",
+    "Services\JoinState.cs",
+    "Services\TelemostLinks.cs",
+    "Services\JoinPlan.cs"
+)) { $smokeRsp.Add('"' + (Join-Path $proj $s) + '"') }
+$smokeRsp.Add('"' + (Join-Path $root "smoke\Program.cs") + '"')
+$smokeRspPath = Join-Path $outDir "smoke.rsp"
+[IO.File]::WriteAllLines($smokeRspPath, $smokeRsp)
+& $csc /noconfig /nologo "@$smokeRspPath"
+if ($LASTEXITCODE -ne 0) { throw "smoke csc failed: $LASTEXITCODE" }
+& $smoke
+if ($LASTEXITCODE -ne 0) { throw "smoke tests failed" }
+
+$setup = Join-Path $root "Vovremya-setup.exe"
+$setupRsp = New-Object System.Collections.Generic.List[string]
+$setupRsp.Add("/target:winexe")
+$setupRsp.Add("/platform:x64")
+$setupRsp.Add("/optimize+")
+$setupRsp.Add('/out:"' + $setup + '"')
+$setupRsp.Add('/reference:"' + $fx + '\System.dll"')
+$setupRsp.Add('/reference:"' + $fx + '\System.Drawing.dll"')
+$setupRsp.Add('/reference:"' + $fx + '\System.Windows.Forms.dll"')
+$setupRsp.Add('/resource:"' + $dll + '",AddinDll')
+$setupRsp.Add('/resource:"' + $extGac + '",ExtDll')
+$setupRsp.Add('"' + (Join-Path $root "setup\Setup.cs") + '"')
+$setupRspPath = Join-Path $outDir "setup.rsp"
+[IO.File]::WriteAllLines($setupRspPath, $setupRsp)
+& $csc /noconfig /nologo "@$setupRspPath"
+if ($LASTEXITCODE -ne 0) { throw "setup csc failed: $LASTEXITCODE" }
+Write-Host "Installer: $setup"
+
+$deployDll = Join-Path $deploy "TelemostJoin.Addin.dll"
+try {
+    Copy-Item $dll $deployDll -Force
+    Copy-Item $extGac (Join-Path $deploy "Extensibility.dll") -Force
+    Write-Host "Deployed: $deployDll"
+}
+catch {
+    $pending = $deployDll + ".new"
+    Copy-Item $dll $pending -Force
+    $swap = Join-Path $deploy "Apply-NewDll.ps1"
+    @'
+$dll = Join-Path $env:LOCALAPPDATA "TelemostJoin\TelemostJoin.Addin.dll"
+$new = $dll + ".new"
+if (-not (Test-Path $new)) { exit 0 }
+for ($i = 0; $i -lt 300; $i++) {
+  try {
+    Copy-Item $new $dll -Force -ErrorAction Stop
+    Remove-Item $new -Force
+    Write-Host "Swapped TelemostJoin.Addin.dll"
+    exit 0
+  } catch { Start-Sleep -Seconds 2 }
+}
+Write-Host "Still locked. Quit Outlook completely, then run this script again."
+exit 1
+'@ | Set-Content -LiteralPath $swap -Encoding UTF8
+    Write-Warning "DLL locked. Close Outlook completely; Apply-NewDll.ps1 will replace it."
+    Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File",$swap -WindowStyle Hidden
+}
+Write-Host "Built: $dll"

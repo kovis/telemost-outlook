@@ -1,0 +1,8 @@
+bin/
+share/
+_srcpack/
+*.zip
+*.rsp
+*.user
+*.suo
+.vs/
