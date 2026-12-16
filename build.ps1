@@ -16,6 +16,10 @@ if (-not $outlook) { throw "Outlook PIA not found in GAC" }
 if (-not $office) { throw "Office PIA not found in GAC" }
 if (-not (Test-Path $extGac)) { throw "Extensibility.dll not found: $extGac" }
 
+$ico = Join-Path $root "setup\Vovremya.ico"
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "setup\Make-Icon.ps1")
+if (-not (Test-Path -LiteralPath $ico)) { throw "Icon was not created: $ico" }
+
 $dll = Join-Path $outDir "TelemostJoin.Addin.dll"
 $sources = @(
     "Properties\AssemblyInfo.cs",
@@ -43,6 +47,7 @@ foreach ($r in @("$fx\System.dll", "$fx\System.Core.dll", "$fx\System.Drawing.dl
 $rsp.Add('/link:"' + $outlook + '"')
 $rsp.Add('/link:"' + $office + '"')
 $rsp.Add('/reference:"' + $extGac + '"')
+$rsp.Add('/resource:"' + $ico + '",Vovremya.ico')
 foreach ($s in $sources) { $rsp.Add('"' + (Join-Path $proj $s) + '"') }
 $rspPath = Join-Path $outDir "build.rsp"
 [IO.File]::WriteAllLines($rspPath, $rsp)
@@ -74,10 +79,6 @@ $smokeRspPath = Join-Path $outDir "smoke.rsp"
 if ($LASTEXITCODE -ne 0) { throw "smoke csc failed: $LASTEXITCODE" }
 & $smoke
 if ($LASTEXITCODE -ne 0) { throw "smoke tests failed" }
-
-$ico = Join-Path $root "setup\Vovremya.ico"
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "setup\Make-Icon.ps1")
-if (-not (Test-Path -LiteralPath $ico)) { throw "Icon was not created: $ico" }
 
 $setup = Join-Path $root "Vovremya-setup.exe"
 $setupRsp = New-Object System.Collections.Generic.List[string]

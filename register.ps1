@@ -36,4 +36,4 @@ New-ItemProperty -Path $doNotDisable -Name $progId -PropertyType DWord -Value 1 
 
 Write-Host "Registered: $dll"
 Write-Host "Quit Outlook completely, then start it again."
-Write-Host "Button: ribbon Вовремя → Автооткрытие. Log: $env:LOCALAPPDATA\TelemostJoin\join.log"
+Write-Host "Button: вкладка Календарь → Вовремя."

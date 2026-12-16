@@ -15,7 +15,6 @@ namespace TelemostJoin.Addin.Services
 
         public static void Info(string msg)
         {
-            Write("INF", msg, null);
         }
 
         public static void Error(string msg, Exception ex)

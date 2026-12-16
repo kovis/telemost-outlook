@@ -65,4 +65,4 @@ New-Item -Path $doNotDisable -Force | Out-Null
 New-ItemProperty -Path $doNotDisable -Name $progId -PropertyType DWord -Value 1 -Force | Out-Null
 
 Write-Host "Готово: $dll"
-Write-Host "Откройте Outlook. Кнопка на вкладках Почта, Календарь и Встреча: Вовремя → Автооткрытие."
+Write-Host "Откройте Outlook. Кнопка «Вовремя» на вкладке Календарь."

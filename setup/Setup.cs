@@ -134,7 +134,7 @@ namespace Vovremya.Setup
                 File.Copy(self, installedExe, true);
             CreateShortcut(ShortcutPath(), installedExe);
 
-            MessageBox.Show("Готово. Откройте Outlook. На ленте группа «Вовремя», кнопка «Автооткрытие». Ярлык «Вовремя» лежит в меню Пуск.",
+            MessageBox.Show("Готово. Откройте Outlook и перейдите на вкладку Календарь: там кнопка «Вовремя». Ярлык «Вовремя» лежит в меню Пуск.",
                 "Вовремя — установка", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 

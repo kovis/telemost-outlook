@@ -1,4 +1,6 @@
 using System;
+using System.Drawing;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -24,31 +26,12 @@ namespace TelemostJoin.Addin
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
             "<customUI xmlns=\"http://schemas.microsoft.com/office/2009/07/customui\">" +
             "<ribbon><tabs>" +
-            "<tab idMso=\"TabMail\">" +
-            "<group id=\"grpTelemostMail\" label=\"Вовремя\">" +
-            "<button id=\"btnSettingsMail\" label=\"Автооткрытие\" size=\"large\" " +
-            "onAction=\"OnSettings\" imageMso=\"CalendarToolToday\" " +
-            "screentip=\"Открывать Телемост при начале встречи\" " +
-            "supertip=\"За 2 минуты окно поверх других программ и звук. В момент начала откроется приложение Телемост\"/>" +
-            "</group></tab>" +
             "<tab idMso=\"TabCalendar\">" +
             "<group id=\"grpTelemostCal\" label=\"Вовремя\">" +
-            "<button id=\"btnSettingsCal\" label=\"Автооткрытие\" size=\"large\" " +
-            "onAction=\"OnSettings\" imageMso=\"CalendarToolToday\" " +
+            "<button id=\"btnSettingsCal\" label=\"Вовремя\" size=\"large\" " +
+            "onAction=\"OnSettings\" getImage=\"GetButtonImage\" " +
             "screentip=\"Открывать Телемост при начале встречи\" " +
             "supertip=\"За 2 минуты окно поверх других программ и звук. В момент начала откроется приложение Телемост\"/>" +
-            "</group></tab>" +
-            "</tabs></ribbon></customUI>";
-
-        const string AppointmentRibbon =
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
-            "<customUI xmlns=\"http://schemas.microsoft.com/office/2009/07/customui\">" +
-            "<ribbon><tabs>" +
-            "<tab idMso=\"TabAppointment\">" +
-            "<group id=\"grpTelemostAppt\" label=\"Вовремя\">" +
-            "<button id=\"btnSettingsAppt\" label=\"Автооткрытие\" size=\"large\" imageMso=\"CalendarToolToday\" " +
-            "onAction=\"OnSettings\" " +
-            "screentip=\"Открывать Телемост при начале встречи\"/>" +
             "</group></tab>" +
             "</tabs></ribbon></customUI>";
 
@@ -94,13 +77,43 @@ namespace TelemostJoin.Addin
             {
                 AddinLog.Info("GetCustomUI " + ribbonID);
                 if (ribbonID == "Microsoft.Outlook.Explorer") return ExplorerRibbon;
-                if (ribbonID == "Microsoft.Outlook.Appointment") return AppointmentRibbon;
             }
             catch (Exception ex)
             {
                 AddinLog.Error("GetCustomUI", ex);
             }
             return "<customUI xmlns=\"http://schemas.microsoft.com/office/2009/07/customui\"></customUI>";
+        }
+
+        static object _ribbonImage;
+
+        public object GetButtonImage(IRibbonControl control)
+        {
+            if (_ribbonImage != null) return _ribbonImage;
+            try
+            {
+                using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Vovremya.ico"))
+                {
+                    if (stream == null) return null;
+                    using (Icon icon = new Icon(stream, 32, 32))
+                    {
+                        IntPtr copy = CopyIcon(icon.Handle);
+                        var desc = new PICTDESC();
+                        desc.cbSizeOfStruct = Marshal.SizeOf(typeof(PICTDESC));
+                        desc.picType = 3;
+                        desc.hicon = copy;
+                        Guid iid = new Guid("7BF80981-BF32-101A-8BBB-00AA00300CAB");
+                        object picture;
+                        OleCreatePictureIndirect(ref desc, ref iid, true, out picture);
+                        _ribbonImage = picture;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AddinLog.Error("Значок ленты", ex);
+            }
+            return _ribbonImage;
         }
 
         public void OnSettings(IRibbonControl control)
@@ -182,6 +195,22 @@ namespace TelemostJoin.Addin
                 MessageBox.Show("Не удалось показать проверку." + Environment.NewLine + ex.Message,
                     "Вовремя", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern IntPtr CopyIcon(IntPtr hIcon);
+
+        [DllImport("oleaut32.dll", PreserveSig = false)]
+        static extern void OleCreatePictureIndirect(ref PICTDESC desc, ref Guid iid, bool own, [MarshalAs(UnmanagedType.IUnknown)] out object picture);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct PICTDESC
+        {
+            public int cbSizeOfStruct;
+            public int picType;
+            public IntPtr hicon;
+            public int unused1;
+            public int unused2;
         }
     }
 }
