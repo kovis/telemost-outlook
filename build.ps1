@@ -34,7 +34,7 @@ $sources = @(
 )
 $rsp = New-Object System.Collections.Generic.List[string]
 $rsp.Add("/target:library")
-$rsp.Add("/platform:x64")
+$rsp.Add("/platform:anycpu")
 $rsp.Add("/optimize+")
 $rsp.Add('/out:"' + $dll + '"')
 foreach ($r in @("$fx\System.dll", "$fx\System.Core.dll", "$fx\System.Drawing.dll", "$fx\System.Windows.Forms.dll")) {
@@ -75,17 +75,23 @@ if ($LASTEXITCODE -ne 0) { throw "smoke csc failed: $LASTEXITCODE" }
 & $smoke
 if ($LASTEXITCODE -ne 0) { throw "smoke tests failed" }
 
+$ico = Join-Path $root "setup\Vovremya.ico"
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "setup\Make-Icon.ps1")
+if (-not (Test-Path -LiteralPath $ico)) { throw "Icon was not created: $ico" }
+
 $setup = Join-Path $root "Vovremya-setup.exe"
 $setupRsp = New-Object System.Collections.Generic.List[string]
 $setupRsp.Add("/target:winexe")
-$setupRsp.Add("/platform:x64")
+$setupRsp.Add("/platform:anycpu")
 $setupRsp.Add("/optimize+")
 $setupRsp.Add('/out:"' + $setup + '"')
 $setupRsp.Add('/reference:"' + $fx + '\System.dll"')
 $setupRsp.Add('/reference:"' + $fx + '\System.Drawing.dll"')
 $setupRsp.Add('/reference:"' + $fx + '\System.Windows.Forms.dll"')
+$setupRsp.Add('/win32icon:"' + $ico + '"')
 $setupRsp.Add('/resource:"' + $dll + '",AddinDll')
 $setupRsp.Add('/resource:"' + $extGac + '",ExtDll')
+$setupRsp.Add('"' + (Join-Path $root "setup\AssemblyInfo.cs") + '"')
 $setupRsp.Add('"' + (Join-Path $root "setup\Setup.cs") + '"')
 $setupRspPath = Join-Path $outDir "setup.rsp"
 [IO.File]::WriteAllLines($setupRspPath, $setupRsp)

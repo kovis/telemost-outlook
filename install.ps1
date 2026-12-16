@@ -37,7 +37,8 @@ Copy-Item $srcExt (Join-Path $deploy "Extensibility.dll") -Force
 
 $dll = Join-Path $deploy "TelemostJoin.Addin.dll"
 $regasm = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\regasm.exe"
-if (-not (Test-Path $regasm)) { throw "Нужен 64-битный .NET Framework 4. Классический Outlook тоже должен быть 64-битным." }
+if (-not (Test-Path $regasm)) { $regasm = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\regasm.exe" }
+if (-not (Test-Path $regasm)) { throw "Нужен .NET Framework 4." }
 
 $regfile = Join-Path $deploy "TelemostJoin.Addin.reg"
 $hkcuReg = Join-Path $deploy "TelemostJoin.Addin.HKCU.reg"

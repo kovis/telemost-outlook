@@ -36,7 +36,7 @@ namespace Vovremya.Setup
                 ClientSize = new Size(460, 188);
 
                 var lead = new Label();
-                lead.Text = "Надстройка для классического Outlook. Ставится только в ваш профиль Windows, права администратора не нужны. Перед установкой полностью выйдите из Outlook.";
+                lead.Text = "Надстройка для классического Outlook, 32- и 64-битного. Ставится только в ваш профиль Windows, права администратора не нужны. Перед установкой полностью выйдите из Outlook.";
                 lead.Location = new Point(16, 16);
                 lead.Size = new Size(428, 72);
 
@@ -56,6 +56,8 @@ namespace Vovremya.Setup
                 Controls.Add(lead);
                 Controls.Add(install);
                 Controls.Add(remove);
+                try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+                catch { }
             }
 
             void Run(bool remove)
@@ -68,9 +70,9 @@ namespace Vovremya.Setup
                             Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return;
                     }
-                    if (!remove && !OutlookIs64BitOrMissing())
+                    if (!remove && !OutlookIsSupportedOrMissing())
                     {
-                        MessageBox.Show("Нужен классический 64-битный Outlook. Новая версия Outlook эту надстройку не загружает.",
+                        MessageBox.Show("Нужен классический Outlook. Новая версия Outlook эту надстройку не загружает.",
                             Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
@@ -126,7 +128,13 @@ namespace Vovremya.Setup
                 key.SetValue(ProgId, 1, RegistryValueKind.DWord);
             }
 
-            MessageBox.Show("Готово. Откройте Outlook. На ленте группа «Вовремя», кнопка «Автооткрытие».",
+            string installedExe = Path.Combine(deploy, "Vovremya-setup.exe");
+            string self = Application.ExecutablePath;
+            if (!string.Equals(Path.GetFullPath(self), Path.GetFullPath(installedExe), StringComparison.OrdinalIgnoreCase))
+                File.Copy(self, installedExe, true);
+            CreateShortcut(ShortcutPath(), installedExe);
+
+            MessageBox.Show("Готово. Откройте Outlook. На ленте группа «Вовремя», кнопка «Автооткрытие». Ярлык «Вовремя» лежит в меню Пуск.",
                 "Вовремя — установка", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
@@ -141,6 +149,15 @@ namespace Vovremya.Setup
                 {
                     if (key != null) key.DeleteValue(ProgId, false);
                 }
+            }
+            catch { }
+            try
+            {
+                string link = ShortcutPath();
+                if (File.Exists(link)) File.Delete(link);
+                string folder = Path.GetDirectoryName(link);
+                if (Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length == 0)
+                    Directory.Delete(folder);
             }
             catch { }
             MessageBox.Show("Надстройка снята. Папку %LOCALAPPDATA%\\TelemostJoin можно удалить вручную.",
@@ -174,20 +191,14 @@ namespace Vovremya.Setup
                 key.SetValue(name, value, RegistryValueKind.String);
         }
 
-        static bool OutlookIs64BitOrMissing()
+        static bool OutlookIsSupportedOrMissing()
         {
             string path = FindOutlook();
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return true;
             try
             {
-                using (FileStream fs = File.OpenRead(path))
-                using (var reader = new BinaryReader(fs))
-                {
-                    fs.Seek(0x3C, SeekOrigin.Begin);
-                    int pe = reader.ReadInt32();
-                    fs.Seek(pe + 4, SeekOrigin.Begin);
-                    return reader.ReadUInt16() == 0x8664;
-                }
+                ushort machine = ReadMachine(path);
+                return machine == 0x14c || machine == 0x8664 || machine == 0xAA64;
             }
             catch
             {
@@ -195,29 +206,74 @@ namespace Vovremya.Setup
             }
         }
 
+        static ushort ReadMachine(string path)
+        {
+            using (FileStream fs = File.OpenRead(path))
+            using (var reader = new BinaryReader(fs))
+            {
+                fs.Seek(0x3C, SeekOrigin.Begin);
+                int pe = reader.ReadInt32();
+                fs.Seek(pe + 4, SeekOrigin.Begin);
+                return reader.ReadUInt16();
+            }
+        }
+
+        static string ShortcutPath()
+        {
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                "Вовремя",
+                "Вовремя.lnk");
+        }
+
+        static void CreateShortcut(string linkPath, string targetPath)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(linkPath));
+            Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+            object shell = Activator.CreateInstance(shellType);
+            object shortcut = shellType.InvokeMember(
+                "CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { linkPath });
+            Type shortcutType = shortcut.GetType();
+            shortcutType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { targetPath });
+            shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { Path.GetDirectoryName(targetPath) });
+            shortcutType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { "Открывает Яндекс Телемост к началу встречи" });
+            shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { targetPath + ",0" });
+            shortcutType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+        }
+
         static string FindOutlook()
         {
-            try
-            {
-                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE"))
-                {
-                    if (key != null)
-                    {
-                        object value = key.GetValue("");
-                        if (value != null && File.Exists(value.ToString())) return value.ToString();
-                    }
-                }
-            }
-            catch { }
+            string from64 = ReadOutlookPath(RegistryView.Registry64);
+            if (!string.IsNullOrEmpty(from64)) return from64;
+            string from32 = ReadOutlookPath(RegistryView.Registry32);
+            if (!string.IsNullOrEmpty(from32)) return from32;
             string[] candidates = new string[]
             {
                 @"C:\Program Files\Microsoft Office\root\Office16\OUTLOOK.EXE",
-                @"C:\Program Files\Microsoft Office\Office16\OUTLOOK.EXE"
+                @"C:\Program Files\Microsoft Office\Office16\OUTLOOK.EXE",
+                @"C:\Program Files (x86)\Microsoft Office\root\Office16\OUTLOOK.EXE",
+                @"C:\Program Files (x86)\Microsoft Office\Office16\OUTLOOK.EXE"
             };
             for (int i = 0; i < candidates.Length; i++)
             {
                 if (File.Exists(candidates[i])) return candidates[i];
             }
+            return null;
+        }
+
+        static string ReadOutlookPath(RegistryView view)
+        {
+            try
+            {
+                using (RegistryKey hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                using (RegistryKey key = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE"))
+                {
+                    if (key == null) return null;
+                    object value = key.GetValue("");
+                    if (value != null && File.Exists(value.ToString())) return value.ToString();
+                }
+            }
+            catch { }
             return null;
         }
     }
