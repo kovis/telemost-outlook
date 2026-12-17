@@ -152,7 +152,7 @@ namespace Vovremya.Tray
             ScheduledMeeting next = NextMeeting(meetings);
             if (next == null)
             {
-                SetBadge(null);
+                SetBadge(null, false);
                 _icon.Text = "Вовремя";
                 return;
             }
@@ -161,7 +161,7 @@ namespace Vovremya.Tray
             bool started = now >= next.Start && now < end;
             TimeSpan left = started ? TimeSpan.Zero : next.Start - now;
             if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-            SetBadge(started ? "0" : Badge(left));
+            SetBadge(started ? "0" : Badge(left), started || left.TotalSeconds <= 120);
             string subject = OneLine(next.Subject);
             if (subject.Length == 0) subject = "Встреча";
             _icon.Text = Tip(started ? "идёт " + subject : Clock(left) + "  " + subject);
@@ -225,9 +225,9 @@ namespace Vovremya.Tray
             return text.Substring(0, 60) + "...";
         }
 
-        void SetBadge(string badge)
+        void SetBadge(string badge, bool urgent)
         {
-            string key = (badge ?? "") + "@" + TrayIconSize();
+            string key = (badge ?? "") + (urgent ? "!" : "") + "@" + TrayIconSize();
             if (key == _badge) return;
             _badge = key;
             if (string.IsNullOrEmpty(badge))
@@ -240,43 +240,54 @@ namespace Vovremya.Tray
                 }
                 return;
             }
-            Icon next = DrawBadge(badge);
+            Icon next = DrawBadge(badge, urgent);
             _icon.Icon = next;
             if (_drawn != null) _drawn.Dispose();
             _drawn = next;
         }
 
-        static Icon DrawBadge(string label)
+        static Icon DrawBadge(string label, bool urgent)
         {
             int size = TrayIconSize();
             using (var bmp = new Bitmap(size, size))
             using (Graphics g = Graphics.FromImage(bmp))
-            using (var tile = Rounded(new Rectangle(0, 0, size - 1, size - 1), Math.Max(2, size / 5)))
-            using (var fill = new SolidBrush(Color.FromArgb(34, 176, 90)))
             using (var format = new StringFormat(StringFormat.GenericTypographic))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
-                g.FillPath(fill, tile);
+                Color disk = urgent ? Color.FromArgb(214, 40, 40) : Color.Black;
+                using (var fill = new SolidBrush(disk))
+                    g.FillEllipse(fill, 0.5f, 0.5f, size - 1.5f, size - 1.5f);
 
-                float em = size * 0.78f;
+                float em = size * 0.62f;
+                float maxW = size * 0.74f;
                 using (var probe = new Font("Segoe UI", em, FontStyle.Bold, GraphicsUnit.Pixel))
                 {
                     SizeF measured = g.MeasureString(label, probe, 200, format);
-                    float maxW = size * 0.92f;
                     if (measured.Width > maxW && measured.Width > 0)
                         em = em * (maxW / measured.Width);
                 }
+                format.Alignment = StringAlignment.Near;
+                format.LineAlignment = StringAlignment.Near;
+                format.Trimming = StringTrimming.None;
+                format.FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip;
                 using (var font = new Font("Segoe UI", em, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var text = new GraphicsPath())
                 using (var brush = new SolidBrush(Color.White))
                 {
-                    format.Alignment = StringAlignment.Center;
-                    format.LineAlignment = StringAlignment.Center;
-                    format.Trimming = StringTrimming.None;
-                    format.FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip;
-                    g.DrawString(label, font, brush, new RectangleF(0, -0.5f, size, size), format);
+                    text.AddString(label, font.FontFamily, (int)FontStyle.Bold, em, new PointF(0, 0), format);
+                    RectangleF ink = text.GetBounds();
+                    if (ink.Width > 0 && ink.Height > 0)
+                    {
+                        using (var shift = new Matrix())
+                        {
+                            shift.Translate(size / 2f - (ink.X + ink.Width / 2f), size / 2f - (ink.Y + ink.Height / 2f));
+                            text.Transform(shift);
+                        }
+                    }
+                    g.FillPath(brush, text);
                 }
                 return IconFromBitmap(bmp);
             }
