@@ -57,10 +57,12 @@ namespace Vovremya.Tray
         readonly Dictionary<string, int> _fails = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly List<LateJoinForm> _late = new List<LateJoinForm>();
         readonly Icon _appIcon;
+        readonly ContextMenuStrip _menu;
         Icon _drawn;
         string _badge;
         bool _inTick;
         bool _quit;
+        bool _showingMenu;
 
         public TrayApp()
         {
@@ -71,16 +73,76 @@ namespace Vovremya.Tray
             _icon.Icon = _appIcon;
             _icon.Visible = true;
             _icon.Text = "Вовремя";
-            var menu = new ContextMenuStrip();
-            var exit = new ToolStripMenuItem("Выход");
-            exit.Click += delegate { Quit(); };
-            menu.Items.Add(exit);
-            _icon.ContextMenuStrip = menu;
+            _menu = new ContextMenuStrip();
+            _icon.MouseUp += OnIconMouseUp;
 
             _clock = new System.Windows.Forms.Timer();
             _clock.Interval = 1000;
             _clock.Tick += OnTick;
             _clock.Start();
+        }
+
+        void OnIconMouseUp(object sender, MouseEventArgs e)
+        {
+            if (_quit || _showingMenu) return;
+            if (e.Button != MouseButtons.Left && e.Button != MouseButtons.Right) return;
+            _showingMenu = true;
+            try
+            {
+                FillMenu();
+                _menu.Show(Cursor.Position);
+            }
+            finally
+            {
+                _showingMenu = false;
+            }
+        }
+
+        void FillMenu()
+        {
+            _menu.Items.Clear();
+            if (AddOngoing(_menu) > 0) _menu.Items.Add(new ToolStripSeparator());
+            var exit = new ToolStripMenuItem("Выход");
+            exit.Click += delegate { Quit(); };
+            _menu.Items.Add(exit);
+        }
+
+        int AddOngoing(ContextMenuStrip menu)
+        {
+            _state.Reload();
+            List<ScheduledMeeting> ongoing = OngoingMeetings();
+            for (int i = 0; i < ongoing.Count; i++)
+            {
+                ScheduledMeeting hit = ongoing[i];
+                string url = hit.Url;
+                string caption = OneLine(hit.Subject);
+                if (caption.Length == 0) caption = "Встреча";
+                if (caption.Length > 70) caption = caption.Substring(0, 67) + "...";
+                var item = new ToolStripMenuItem(caption);
+                item.ToolTipText = hit.Start.ToString("t") + "–" + hit.End.ToString("t");
+                item.Click += delegate { TelemostLauncher.TryOpen(url); };
+                menu.Items.Add(item);
+            }
+            return ongoing.Count;
+        }
+
+        List<ScheduledMeeting> OngoingMeetings()
+        {
+            var list = new List<ScheduledMeeting>();
+            List<ScheduledMeeting> all = MeetingSchedule.Load();
+            DateTime now = DateTime.Now;
+            if (all == null) return list;
+            for (int i = 0; i < all.Count; i++)
+            {
+                ScheduledMeeting hit = all[i];
+                if (hit == null || string.IsNullOrEmpty(hit.Key) || string.IsNullOrEmpty(hit.Url)) continue;
+                if (_state.IsDismissed(hit.Key)) continue;
+                DateTime end = hit.End <= hit.Start ? hit.Start.AddMinutes(30) : hit.End;
+                if (now < hit.Start || now >= end) continue;
+                list.Add(hit);
+            }
+            list.Sort(delegate(ScheduledMeeting a, ScheduledMeeting b) { return b.Start.CompareTo(a.Start); });
+            return list;
         }
 
         void Quit()
@@ -97,6 +159,7 @@ namespace Vovremya.Tray
             CloseLate();
             Icon shown = _icon.Icon;
             _icon.Visible = false;
+            try { _menu.Dispose(); } catch { }
             _icon.Dispose();
             if (_drawn != null && _drawn != shown) _drawn.Dispose();
             if (shown != null && shown != _appIcon) shown.Dispose();
