@@ -63,6 +63,15 @@ namespace TelemostJoin.Addin.Services
             }
         }
 
+        public void Reload()
+        {
+            lock (_gate)
+            {
+                _items.Clear();
+                Load();
+            }
+        }
+
         public void ClearOpened(string key)
         {
             lock (_gate)

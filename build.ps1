@@ -31,6 +31,9 @@ $sources = @(
     "Services\JoinPlan.cs",
     "Services\TelemostLauncher.cs",
     "Services\AlarmSound.cs",
+    "Services\OutlookPresence.cs",
+    "Services\MeetingSchedule.cs",
+    "Services\TrayLaunch.cs",
     "Services\CalendarWatch.cs",
     "UI\EarlyAlertForm.cs",
     "UI\LateJoinForm.cs",
@@ -70,7 +73,8 @@ foreach ($s in @(
     "Services\JoinSettings.cs",
     "Services\JoinState.cs",
     "Services\TelemostLinks.cs",
-    "Services\JoinPlan.cs"
+    "Services\JoinPlan.cs",
+    "Services\MeetingSchedule.cs"
 )) { $smokeRsp.Add('"' + (Join-Path $proj $s) + '"') }
 $smokeRsp.Add('"' + (Join-Path $root "smoke\Program.cs") + '"')
 $smokeRspPath = Join-Path $outDir "smoke.rsp"
@@ -79,6 +83,24 @@ $smokeRspPath = Join-Path $outDir "smoke.rsp"
 if ($LASTEXITCODE -ne 0) { throw "smoke csc failed: $LASTEXITCODE" }
 & $smoke
 if ($LASTEXITCODE -ne 0) { throw "smoke tests failed" }
+
+$tray = Join-Path $outDir "Vovremya.exe"
+$trayRsp = New-Object System.Collections.Generic.List[string]
+$trayRsp.Add("/target:winexe")
+$trayRsp.Add("/platform:anycpu")
+$trayRsp.Add("/optimize+")
+$trayRsp.Add('/out:"' + $tray + '"')
+$trayRsp.Add('/win32icon:"' + $ico + '"')
+foreach ($r in @("$fx\System.dll", "$fx\System.Core.dll", "$fx\System.Drawing.dll", "$fx\System.Windows.Forms.dll")) {
+    $trayRsp.Add('/reference:"' + $r + '"')
+}
+$trayRsp.Add('/reference:"' + $dll + '"')
+$trayRsp.Add('"' + (Join-Path $root "tray\AssemblyInfo.cs") + '"')
+$trayRsp.Add('"' + (Join-Path $root "tray\Program.cs") + '"')
+$trayRspPath = Join-Path $outDir "tray.rsp"
+[IO.File]::WriteAllLines($trayRspPath, $trayRsp)
+& $csc /noconfig /nologo "@$trayRspPath"
+if ($LASTEXITCODE -ne 0) { throw "tray csc failed: $LASTEXITCODE" }
 
 $setup = Join-Path $root "Vovremya-setup.exe"
 $setupRsp = New-Object System.Collections.Generic.List[string]
@@ -92,6 +114,7 @@ $setupRsp.Add('/reference:"' + $fx + '\System.Windows.Forms.dll"')
 $setupRsp.Add('/win32icon:"' + $ico + '"')
 $setupRsp.Add('/resource:"' + $dll + '",AddinDll')
 $setupRsp.Add('/resource:"' + $extGac + '",ExtDll')
+$setupRsp.Add('/resource:"' + $tray + '",TrayExe')
 $setupRsp.Add('"' + (Join-Path $root "setup\AssemblyInfo.cs") + '"')
 $setupRsp.Add('"' + (Join-Path $root "setup\Setup.cs") + '"')
 $setupRspPath = Join-Path $outDir "setup.rsp"
@@ -99,6 +122,14 @@ $setupRspPath = Join-Path $outDir "setup.rsp"
 & $csc /noconfig /nologo "@$setupRspPath"
 if ($LASTEXITCODE -ne 0) { throw "setup csc failed: $LASTEXITCODE" }
 Write-Host "Installer: $setup"
+
+try {
+    Copy-Item $tray (Join-Path $deploy "Vovremya.exe") -Force
+    Write-Host "Tray: $deploy\Vovremya.exe"
+}
+catch {
+    Write-Warning "Tray exe is locked. Exit the Вовремя tray icon and build again."
+}
 
 $deployDll = Join-Path $deploy "TelemostJoin.Addin.dll"
 try {

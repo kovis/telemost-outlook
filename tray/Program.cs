@@ -1,0 +1,491 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using TelemostJoin.Addin.Services;
+using TelemostJoin.Addin.UI;
+
+namespace Vovremya.Tray
+{
+    static class Program
+    {
+        [STAThread]
+        static void Main()
+        {
+            try
+            {
+                if (!SetProcessDpiAwarenessContext(new IntPtr(-4)))
+                    SetProcessDPIAware();
+            }
+            catch
+            {
+                try { SetProcessDPIAware(); } catch { }
+            }
+            bool created;
+            using (var mutex = new Mutex(true, @"Local\Vovremya.Tray", out created))
+            {
+                if (!created) return;
+                if (!TrayLaunch.IsEnabled()) return;
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new TrayApp());
+            }
+        }
+
+        [DllImport("user32.dll")]
+        static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("user32.dll")]
+        static extern bool SetProcessDPIAware();
+    }
+
+    /// <summary>
+    /// Watches the meeting list the add-in saved. Stays quiet while Outlook is open.
+    /// </summary>
+    sealed class TrayApp : ApplicationContext
+    {
+        readonly NotifyIcon _icon;
+        readonly System.Windows.Forms.Timer _clock;
+        readonly JoinState _state = new JoinState();
+        readonly Dictionary<string, EarlyAlertForm> _alerts = new Dictionary<string, EarlyAlertForm>(StringComparer.Ordinal);
+        readonly HashSet<string> _busy = new HashSet<string>(StringComparer.Ordinal);
+        readonly Dictionary<string, DateTime> _snoozeUntil = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        readonly Dictionary<string, int> _fails = new Dictionary<string, int>(StringComparer.Ordinal);
+        readonly List<LateJoinForm> _late = new List<LateJoinForm>();
+        readonly Icon _appIcon;
+        Icon _drawn;
+        string _badge;
+        bool _inTick;
+        bool _quit;
+
+        public TrayApp()
+        {
+            _icon = new NotifyIcon();
+            try { _appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch { _appIcon = null; }
+            if (_appIcon == null) _appIcon = (Icon)SystemIcons.Application.Clone();
+            _icon.Icon = _appIcon;
+            _icon.Visible = true;
+            _icon.Text = "Вовремя";
+            var menu = new ContextMenuStrip();
+            var exit = new ToolStripMenuItem("Выход");
+            exit.Click += delegate { Quit(); };
+            menu.Items.Add(exit);
+            _icon.ContextMenuStrip = menu;
+
+            _clock = new System.Windows.Forms.Timer();
+            _clock.Interval = 1000;
+            _clock.Tick += OnTick;
+            _clock.Start();
+        }
+
+        void Quit()
+        {
+            if (_quit) return;
+            _quit = true;
+            ExitThread();
+        }
+
+        protected override void ExitThreadCore()
+        {
+            try { _clock.Stop(); _clock.Dispose(); } catch { }
+            CloseAlerts(true);
+            CloseLate();
+            Icon shown = _icon.Icon;
+            _icon.Visible = false;
+            _icon.Dispose();
+            if (_drawn != null && _drawn != shown) _drawn.Dispose();
+            if (shown != null && shown != _appIcon) shown.Dispose();
+            if (_appIcon != null) _appIcon.Dispose();
+            base.ExitThreadCore();
+        }
+
+        void OnTick(object sender, EventArgs e)
+        {
+            if (_quit || _inTick) return;
+            _inTick = true;
+            try
+            {
+                if (!TrayLaunch.IsEnabled())
+                {
+                    Quit();
+                    return;
+                }
+                bool outlookOpen = OutlookPresence.IsAlive();
+                if (outlookOpen)
+                {
+                    CloseAlerts(true);
+                    CloseLate();
+                }
+                JoinSettings settings = JoinSettings.Load();
+                _state.Reload();
+                List<ScheduledMeeting> meetings = MeetingSchedule.Load();
+                ShowCountdown(meetings);
+                if (outlookOpen || !settings.Enabled)
+                {
+                    if (!settings.Enabled)
+                    {
+                        CloseAlerts(true);
+                        CloseLate();
+                    }
+                    return;
+                }
+                for (int i = 0; i < meetings.Count; i++)
+                    Consider(meetings[i], settings);
+            }
+            catch (Exception ex)
+            {
+                AddinLog.Error("Трей", ex);
+            }
+            finally
+            {
+                _inTick = false;
+            }
+        }
+
+        void ShowCountdown(List<ScheduledMeeting> meetings)
+        {
+            ScheduledMeeting next = NextMeeting(meetings);
+            if (next == null)
+            {
+                SetBadge(null);
+                _icon.Text = "Вовремя";
+                return;
+            }
+            DateTime now = DateTime.Now;
+            DateTime end = next.End <= next.Start ? next.Start.AddMinutes(30) : next.End;
+            bool started = now >= next.Start && now < end;
+            TimeSpan left = started ? TimeSpan.Zero : next.Start - now;
+            if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+            SetBadge(started ? "0" : Badge(left));
+            string subject = OneLine(next.Subject);
+            if (subject.Length == 0) subject = "Встреча";
+            _icon.Text = Tip(started ? "идёт " + subject : Clock(left) + "  " + subject);
+        }
+
+        ScheduledMeeting NextMeeting(List<ScheduledMeeting> meetings)
+        {
+            ScheduledMeeting best = null;
+            DateTime now = DateTime.Now;
+            if (meetings == null) return null;
+            for (int i = 0; i < meetings.Count; i++)
+            {
+                ScheduledMeeting hit = meetings[i];
+                if (hit == null || string.IsNullOrEmpty(hit.Key)) continue;
+                if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) continue;
+                DateTime end = hit.End <= hit.Start ? hit.Start.AddMinutes(30) : hit.End;
+                if (now >= end) continue;
+                if (best == null || hit.Start < best.Start) best = hit;
+            }
+            return best;
+        }
+
+        static string Badge(TimeSpan left)
+        {
+            if (left.TotalMinutes >= 60)
+            {
+                int hours = (int)Math.Ceiling(left.TotalHours);
+                if (hours > 9) hours = 9;
+                return hours.ToString() + "ч";
+            }
+            if (left.TotalMinutes >= 1)
+            {
+                int mins = (int)Math.Ceiling(left.TotalMinutes);
+                if (mins > 99) mins = 99;
+                return mins.ToString();
+            }
+            int sec = (int)Math.Ceiling(left.TotalSeconds);
+            if (sec < 1) sec = 0;
+            if (sec > 59) sec = 59;
+            return sec.ToString();
+        }
+
+        static string Clock(TimeSpan left)
+        {
+            int hours = (int)left.TotalHours;
+            if (hours > 0)
+                return hours.ToString() + ":" + left.Minutes.ToString("00") + ":" + left.Seconds.ToString("00");
+            return left.Minutes.ToString("00") + ":" + left.Seconds.ToString("00");
+        }
+
+        static string OneLine(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            return value.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        }
+
+        static string Tip(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "Вовремя";
+            if (text.Length <= 63) return text;
+            return text.Substring(0, 60) + "...";
+        }
+
+        void SetBadge(string badge)
+        {
+            string key = (badge ?? "") + "@" + TrayIconSize();
+            if (key == _badge) return;
+            _badge = key;
+            if (string.IsNullOrEmpty(badge))
+            {
+                _icon.Icon = _appIcon;
+                if (_drawn != null)
+                {
+                    _drawn.Dispose();
+                    _drawn = null;
+                }
+                return;
+            }
+            Icon next = DrawBadge(badge);
+            _icon.Icon = next;
+            if (_drawn != null) _drawn.Dispose();
+            _drawn = next;
+        }
+
+        static Icon DrawBadge(string label)
+        {
+            int size = TrayIconSize();
+            using (var bmp = new Bitmap(size, size))
+            using (Graphics g = Graphics.FromImage(bmp))
+            using (var tile = Rounded(new Rectangle(0, 0, size - 1, size - 1), Math.Max(2, size / 5)))
+            using (var fill = new SolidBrush(Color.FromArgb(34, 176, 90)))
+            using (var format = new StringFormat(StringFormat.GenericTypographic))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.Clear(Color.Transparent);
+                g.FillPath(fill, tile);
+
+                float em = size * 0.78f;
+                using (var probe = new Font("Segoe UI", em, FontStyle.Bold, GraphicsUnit.Pixel))
+                {
+                    SizeF measured = g.MeasureString(label, probe, 200, format);
+                    float maxW = size * 0.92f;
+                    if (measured.Width > maxW && measured.Width > 0)
+                        em = em * (maxW / measured.Width);
+                }
+                using (var font = new Font("Segoe UI", em, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var brush = new SolidBrush(Color.White))
+                {
+                    format.Alignment = StringAlignment.Center;
+                    format.LineAlignment = StringAlignment.Center;
+                    format.Trimming = StringTrimming.None;
+                    format.FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip;
+                    g.DrawString(label, font, brush, new RectangleF(0, -0.5f, size, size), format);
+                }
+                return IconFromBitmap(bmp);
+            }
+        }
+
+        static int TrayIconSize()
+        {
+            int n = GetSystemMetrics(49);
+            if (n < 16) n = 16;
+            if (n > 64) n = 64;
+            return n;
+        }
+
+        static GraphicsPath Rounded(Rectangle rect, int radius)
+        {
+            var path = new GraphicsPath();
+            int d = Math.Max(2, radius * 2);
+            path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        static Icon IconFromBitmap(Bitmap bmp)
+        {
+            IntPtr handle = bmp.GetHicon();
+            try
+            {
+                using (Icon tmp = Icon.FromHandle(handle))
+                    return (Icon)tmp.Clone();
+            }
+            finally
+            {
+                DestroyIcon(handle);
+            }
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        static extern bool DestroyIcon(IntPtr handle);
+
+        [DllImport("user32.dll")]
+        static extern int GetSystemMetrics(int nIndex);
+
+        void Consider(ScheduledMeeting hit, JoinSettings settings)
+        {
+            if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) return;
+            DateTime now = DateTime.Now;
+            JoinDecision decision = JoinPlan.Decide(
+                now, hit.Start, hit.End, settings.GraceMinutes, settings.LatePrompt);
+            if (decision == JoinDecision.AutoOpen)
+            {
+                CloseAlert(hit.Key, true);
+                OpenNow(hit);
+                return;
+            }
+            if (decision == JoinDecision.Prompt)
+            {
+                if (!_busy.Contains(hit.Key)) ShowPrompt(hit, settings);
+                return;
+            }
+            if (_busy.Contains(hit.Key)) return;
+            if (IsSnoozed(hit.Key, now)) return;
+            if (JoinPlan.ShouldWarn(now, hit.Start, settings.WarnMinutes))
+                ShowEarly(hit, settings);
+        }
+
+        bool IsSnoozed(string key, DateTime now)
+        {
+            DateTime until;
+            if (!_snoozeUntil.TryGetValue(key, out until)) return false;
+            if (now >= until)
+            {
+                _snoozeUntil.Remove(key);
+                return false;
+            }
+            return true;
+        }
+
+        void ShowEarly(ScheduledMeeting hit, JoinSettings settings)
+        {
+            _busy.Add(hit.Key);
+            try
+            {
+                var form = new EarlyAlertForm(hit.Subject, hit.Start, settings.PlaySound);
+                _alerts[hit.Key] = form;
+                form.StartReached += delegate
+                {
+                    if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) return;
+                    OpenNow(hit);
+                    if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) CloseAlert(hit.Key, true);
+                };
+                form.FormClosed += delegate
+                {
+                    bool suppress = form.SuppressCloseAction;
+                    bool open = form.OpenRequested;
+                    bool skip = form.SkipRequested;
+                    DateTime? snooze = form.SnoozeUntil;
+                    _busy.Remove(hit.Key);
+                    _alerts.Remove(hit.Key);
+                    if (suppress) return;
+                    if (open)
+                    {
+                        _snoozeUntil.Remove(hit.Key);
+                        _state.MarkOpened(hit.Key);
+                        if (!TelemostLauncher.TryOpen(hit.Url))
+                        {
+                            _state.ClearOpened(hit.Key);
+                            NoteFailure(hit.Key, hit.Subject);
+                        }
+                    }
+                    else if (skip)
+                    {
+                        _snoozeUntil.Remove(hit.Key);
+                        _state.MarkDismissed(hit.Key);
+                    }
+                    else if (snooze.HasValue && snooze.Value > DateTime.Now)
+                    {
+                        _snoozeUntil[hit.Key] = snooze.Value;
+                    }
+                };
+                form.Show();
+            }
+            catch (Exception ex)
+            {
+                _busy.Remove(hit.Key);
+                _alerts.Remove(hit.Key);
+                AddinLog.Error("Трей", ex);
+            }
+        }
+
+        void ShowPrompt(ScheduledMeeting hit, JoinSettings settings)
+        {
+            _busy.Add(hit.Key);
+            try
+            {
+                var form = new LateJoinForm(hit.Subject, hit.Start, hit.End);
+                _late.Add(form);
+                form.FormClosed += delegate
+                {
+                    _busy.Remove(hit.Key);
+                    _late.Remove(form);
+                    if (form.OpenRequested)
+                    {
+                        _state.MarkOpened(hit.Key);
+                        if (!TelemostLauncher.TryOpen(hit.Url))
+                        {
+                            _state.ClearOpened(hit.Key);
+                            NoteFailure(hit.Key, hit.Subject);
+                        }
+                    }
+                    else if (form.UserDismissed)
+                    {
+                        _state.MarkDismissed(hit.Key);
+                    }
+                };
+                if (settings.PlaySound) AlarmSound.PlayBurst();
+                form.Show();
+            }
+            catch (Exception ex)
+            {
+                _busy.Remove(hit.Key);
+                AddinLog.Error("Трей", ex);
+            }
+        }
+
+        void OpenNow(ScheduledMeeting hit)
+        {
+            _state.MarkOpened(hit.Key);
+            if (!TelemostLauncher.TryOpen(hit.Url))
+            {
+                _state.ClearOpened(hit.Key);
+                NoteFailure(hit.Key, hit.Subject);
+            }
+        }
+
+        void NoteFailure(string key, string subject)
+        {
+            int n;
+            _fails.TryGetValue(key, out n);
+            n++;
+            _fails[key] = n;
+            AddinLog.Error("Не удалось открыть ссылку (" + n + "): " + subject, null);
+            if (n >= 3) _state.MarkDismissed(key);
+        }
+
+        void CloseAlert(string key, bool suppress)
+        {
+            EarlyAlertForm form;
+            if (!_alerts.TryGetValue(key, out form)) return;
+            if (suppress) form.SuppressCloseAction = true;
+            try { form.Close(); } catch { }
+        }
+
+        void CloseAlerts(bool suppress)
+        {
+            var keys = new string[_alerts.Count];
+            _alerts.Keys.CopyTo(keys, 0);
+            for (int i = 0; i < keys.Length; i++) CloseAlert(keys[i], suppress);
+        }
+
+        void CloseLate()
+        {
+            var forms = _late.ToArray();
+            for (int i = 0; i < forms.Length; i++)
+            {
+                try { forms[i].Close(); } catch { }
+            }
+        }
+    }
+}

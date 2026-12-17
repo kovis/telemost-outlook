@@ -56,6 +56,34 @@ namespace TelemostJoin.Smoke
             DateTime close = start.AddSeconds(-10);
             if (JoinPlan.SnoozeWake(close, start, 45, 20) != JoinPlan.OpenAt(start)) Fail("snooze inside last chance");
 
+            string schedulePath = Path.Combine(Path.GetTempPath(), "telemost-schedule-" + Guid.NewGuid().ToString("N") + ".txt");
+            try
+            {
+                var saved = new System.Collections.Generic.List<ScheduledMeeting>();
+                var meeting = new ScheduledMeeting();
+                meeting.Key = "series|202612170100";
+                meeting.Subject = "Стендап";
+                meeting.Start = start;
+                meeting.End = end;
+                meeting.Url = "https://telemost.yandex.ru/j/9782222523";
+                saved.Add(meeting);
+                MeetingSchedule.Save(schedulePath, saved);
+                System.Collections.Generic.List<ScheduledMeeting> loaded = MeetingSchedule.Load(schedulePath);
+                if (loaded.Count != 1) Fail("schedule count");
+                else
+                {
+                    if (loaded[0].Key != meeting.Key) Fail("schedule key");
+                    if (loaded[0].Subject != meeting.Subject) Fail("schedule subject");
+                    if (loaded[0].Url != meeting.Url) Fail("schedule url");
+                    if (loaded[0].Start != start) Fail("schedule start");
+                    if (loaded[0].End != end) Fail("schedule end");
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(schedulePath)) File.Delete(schedulePath); } catch { }
+            }
+
             string dir = Path.Combine(Path.GetTempPath(), "telemost-join-smoke-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try

@@ -15,6 +15,7 @@ namespace TelemostJoin.Addin.UI
         readonly CheckBox _sound;
         readonly CheckBox _late;
         readonly CheckBox _skipTentative;
+        readonly CheckBox _tray;
         readonly NumericUpDown _grace;
         readonly NumericUpDown _warn;
 
@@ -26,7 +27,7 @@ namespace TelemostJoin.Addin.UI
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 10f);
-            ClientSize = new Size(460, 376);
+            ClientSize = new Size(460, 404);
 
             JoinSettings s = JoinSettings.Load();
 
@@ -40,28 +41,29 @@ namespace TelemostJoin.Addin.UI
             _sound = Check("Звук", s.PlaySound, 100);
             _late = Check("Спрашивать, если встреча уже идёт", s.LatePrompt, 128);
             _skipTentative = Check("Не уведомлять, если статус «Под вопросом»", s.SkipTentative, 156);
+            _tray = Check("Показывать окно, даже когда Outlook закрыт", TrayLaunch.IsEnabled(), 184);
 
             var warnLabel = new Label();
             warnLabel.Text = "Предупреждать заранее";
             warnLabel.AutoSize = true;
-            warnLabel.Location = new Point(16, 196);
-            _warn = Number(JoinSettings.ClampWarn(s.WarnMinutes), 0, 5, 196);
-            var warnMin = Unit(196);
+            warnLabel.Location = new Point(16, 220);
+            _warn = Number(JoinSettings.ClampWarn(s.WarnMinutes), 0, 5, 220);
+            var warnMin = Unit(220);
 
             var graceLabel = new Label();
             graceLabel.Text = "Само открывать, если с начала прошло не больше";
             graceLabel.AutoSize = false;
-            graceLabel.Location = new Point(16, 228);
+            graceLabel.Location = new Point(16, 252);
             graceLabel.Size = new Size(300, 36);
-            _grace = Number(JoinSettings.ClampGrace(s.GraceMinutes), 1, 15, 232);
-            var graceMin = Unit(232);
+            _grace = Number(JoinSettings.ClampGrace(s.GraceMinutes), 1, 15, 256);
+            var graceMin = Unit(256);
 
             var version = new Label();
             version.Text = VersionText();
             version.AutoSize = true;
             version.ForeColor = Color.FromArgb(120, 124, 132);
             version.Font = new Font("Segoe UI", 9f);
-            version.Location = new Point(16, 280);
+            version.Location = new Point(16, 308);
 
             var page = new LinkLabel();
             page.Text = "github.com/kovis/telemost-outlook";
@@ -69,7 +71,7 @@ namespace TelemostJoin.Addin.UI
             page.Font = new Font("Segoe UI", 9f);
             page.LinkColor = Color.FromArgb(34, 120, 70);
             page.ActiveLinkColor = Color.FromArgb(24, 90, 52);
-            page.Location = new Point(120, 280);
+            page.Location = new Point(120, 308);
             page.LinkClicked += delegate
             {
                 try
@@ -81,7 +83,7 @@ namespace TelemostJoin.Addin.UI
 
             var preview = new Button();
             preview.Text = "Показать, как сработает";
-            preview.Location = new Point(16, 320);
+            preview.Location = new Point(16, 348);
             preview.Size = new Size(188, 32);
             preview.Click += delegate
             {
@@ -91,14 +93,14 @@ namespace TelemostJoin.Addin.UI
 
             var ok = new Button();
             ok.Text = "Сохранить";
-            ok.Location = new Point(248, 320);
+            ok.Location = new Point(248, 348);
             ok.Size = new Size(96, 32);
             ok.Click += delegate { SaveAndClose(); };
 
             var cancel = new Button();
             cancel.Text = "Отмена";
             cancel.DialogResult = DialogResult.Cancel;
-            cancel.Location = new Point(352, 320);
+            cancel.Location = new Point(352, 348);
             cancel.Size = new Size(92, 32);
 
             AcceptButton = ok;
@@ -108,6 +110,7 @@ namespace TelemostJoin.Addin.UI
             Controls.Add(_sound);
             Controls.Add(_late);
             Controls.Add(_skipTentative);
+            Controls.Add(_tray);
             Controls.Add(warnLabel);
             Controls.Add(_warn);
             Controls.Add(warnMin);
@@ -166,7 +169,7 @@ namespace TelemostJoin.Addin.UI
                 }
             }
             catch { }
-            return "Версия 1.1.1";
+            return "Версия 1.2.0";
         }
 
         void SaveAndClose()
@@ -179,6 +182,14 @@ namespace TelemostJoin.Addin.UI
             s.GraceMinutes = (int)_grace.Value;
             s.WarnMinutes = (int)_warn.Value;
             s.Save();
+            if (_tray.Checked && !TrayLaunch.ExeInstalled())
+            {
+                MessageBox.Show(
+                    "Программа для уведомлений без Outlook ещё не установлена. Запустите установщик «Вовремя» ещё раз. Надстройка работает и без неё.",
+                    "Вовремя", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _tray.Checked = false;
+            }
+            TrayLaunch.SetEnabled(_tray.Checked);
             DialogResult = DialogResult.OK;
             Close();
         }

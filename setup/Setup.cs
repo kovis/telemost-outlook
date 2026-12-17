@@ -33,34 +33,41 @@ namespace Vovremya.Setup
                 MinimizeBox = false;
                 StartPosition = FormStartPosition.CenterScreen;
                 Font = new Font("Segoe UI", 10f);
-                ClientSize = new Size(460, 188);
+                ClientSize = new Size(460, 228);
 
                 var lead = new Label();
                 lead.Text = "Надстройка для классического Outlook, 32- и 64-битного. Ставится только в ваш профиль Windows, права администратора не нужны. Перед установкой полностью выйдите из Outlook.";
                 lead.Location = new Point(16, 16);
                 lead.Size = new Size(428, 72);
 
+                var tray = new CheckBox();
+                tray.Text = "Показывать окно, даже когда Outlook закрыт";
+                tray.AutoSize = true;
+                tray.Location = new Point(16, 100);
+                tray.Checked = false;
+
                 var install = new Button();
                 install.Text = "Установить";
-                install.Location = new Point(16, 120);
+                install.Location = new Point(16, 148);
                 install.Size = new Size(200, 36);
-                install.Click += delegate { Run(false); };
+                install.Click += delegate { Run(false, tray.Checked); };
 
                 var remove = new Button();
                 remove.Text = "Удалить";
-                remove.Location = new Point(232, 120);
+                remove.Location = new Point(232, 148);
                 remove.Size = new Size(200, 36);
-                remove.Click += delegate { Run(true); };
+                remove.Click += delegate { Run(true, false); };
 
                 AcceptButton = install;
                 Controls.Add(lead);
+                Controls.Add(tray);
                 Controls.Add(install);
                 Controls.Add(remove);
                 try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
                 catch { }
             }
 
-            void Run(bool remove)
+            void Run(bool remove, bool tray)
             {
                 try
                 {
@@ -77,7 +84,7 @@ namespace Vovremya.Setup
                         return;
                     }
                     if (remove) Uninstall();
-                    else Install();
+                    else Install(tray);
                 }
                 catch (Exception ex)
                 {
@@ -86,13 +93,17 @@ namespace Vovremya.Setup
             }
         }
 
-        static void Install()
+        static void Install(bool tray)
         {
             string deploy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TelemostJoin");
             Directory.CreateDirectory(deploy);
+            DisableTray();
             string dll = Path.Combine(deploy, "TelemostJoin.Addin.dll");
             Extract("AddinDll", dll);
             Extract("ExtDll", Path.Combine(deploy, "Extensibility.dll"));
+            string trayExe = Path.Combine(deploy, "Vovremya.exe");
+            Extract("TrayExe", trayExe);
+            if (tray) EnableTray(trayExe);
 
             string codeBase = new Uri(dll).AbsoluteUri;
             string clsidRel = @"Software\Classes\CLSID\" + Clsid;
@@ -134,12 +145,62 @@ namespace Vovremya.Setup
                 File.Copy(self, installedExe, true);
             CreateShortcut(ShortcutPath(), installedExe);
 
-            MessageBox.Show("Готово. Откройте Outlook и перейдите на вкладку Календарь: там кнопка «Вовремя». Ярлык «Вовремя» лежит в меню Пуск.",
-                "Вовремя — установка", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string done = tray
+                ? "Готово. Откройте Outlook: кнопка «Вовремя» на вкладке Календарь. Окно будет появляться и при закрытом Outlook — значок в трее."
+                : "Готово. Откройте Outlook и перейдите на вкладку Календарь: там кнопка «Вовремя». Ярлык «Вовремя» лежит в меню Пуск.";
+            MessageBox.Show(done, "Вовремя — установка", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        static void EnableTray(string exePath)
+        {
+            string flag = Path.Combine(Path.GetDirectoryName(exePath), "tray.on");
+            File.WriteAllText(flag, "1");
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+            {
+                key.SetValue("Vovremya", "\"" + exePath + "\"");
+            }
+            if (Process.GetProcessesByName("Vovremya").Length == 0)
+            {
+                var start = new ProcessStartInfo();
+                start.FileName = exePath;
+                start.WorkingDirectory = Path.GetDirectoryName(exePath);
+                start.UseShellExecute = false;
+                Process.Start(start);
+            }
+        }
+
+        static void DisableTray()
+        {
+            try
+            {
+                string flag = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "TelemostJoin", "tray.on");
+                if (File.Exists(flag)) File.Delete(flag);
+            }
+            catch { }
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                {
+                    if (key != null) key.DeleteValue("Vovremya", false);
+                }
+            }
+            catch { }
+            try
+            {
+                Process[] found = Process.GetProcessesByName("Vovremya");
+                for (int i = 0; i < found.Length; i++)
+                {
+                    try { found[i].Kill(); } catch { }
+                }
+            }
+            catch { }
         }
 
         static void Uninstall()
         {
+            DisableTray();
             try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Office\Outlook\Addins\" + ProgId, false); } catch { }
             try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\" + ProgId, false); } catch { }
             try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\CLSID\" + Clsid, false); } catch { }

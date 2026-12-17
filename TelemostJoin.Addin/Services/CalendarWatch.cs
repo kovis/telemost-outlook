@@ -35,6 +35,11 @@ namespace TelemostJoin.Addin.Services
         bool _stopped;
         bool _loggedFirst;
         bool _intervalSet;
+        DateTime _nextPublishUtc;
+        bool _forcePublish;
+        bool _ignoreCalendar;
+        Outlook.MAPIFolder _calendar;
+        Outlook.Items _calendarItems;
 
         sealed class Hit
         {
@@ -63,8 +68,10 @@ namespace TelemostJoin.Addin.Services
 
         public void Start()
         {
+            OutlookPresence.Pulse();
             try { _app.Reminder += OnReminder; }
             catch (Exception ex) { AddinLog.Error("Reminder subscribe", ex); }
+            HookCalendar();
             _poll.Start();
             AddinLog.Info("Наблюдение календаря запущено");
         }
@@ -72,10 +79,54 @@ namespace TelemostJoin.Addin.Services
         public void Dispose()
         {
             _stopped = true;
+            try
+            {
+                JoinSettings settings = JoinSettings.Load();
+                if (settings.Enabled) PublishSchedule(settings.SkipTentative, true);
+            }
+            catch (Exception ex) { AddinLog.Error("Список встреч", ex); }
+            OutlookPresence.Stop();
+            UnhookCalendar();
             try { _app.Reminder -= OnReminder; } catch { }
             try { _poll.Stop(); _poll.Dispose(); } catch { }
             try { _exact.Stop(); _exact.Dispose(); } catch { }
             CloseAllAlerts();
+        }
+
+        void HookCalendar()
+        {
+            try
+            {
+                _calendar = _app.Session.GetDefaultFolder(Outlook.OlDefaultFolders.olFolderCalendar);
+                _calendarItems = _calendar.Items;
+                _calendarItems.ItemAdd += OnCalendarChanged;
+                _calendarItems.ItemChange += OnCalendarChanged;
+            }
+            catch (Exception ex) { AddinLog.Error("Календарь", ex); }
+        }
+
+        void UnhookCalendar()
+        {
+            try
+            {
+                if (_calendarItems != null)
+                {
+                    _calendarItems.ItemAdd -= OnCalendarChanged;
+                    _calendarItems.ItemChange -= OnCalendarChanged;
+                }
+            }
+            catch { }
+            Release(_calendarItems);
+            Release(_calendar);
+            _calendarItems = null;
+            _calendar = null;
+        }
+
+        void OnCalendarChanged(object item)
+        {
+            if (_stopped || item == null || _ignoreCalendar) return;
+            _forcePublish = true;
+            Scan();
         }
 
         void OnReminder(object item)
@@ -117,13 +168,18 @@ namespace TelemostJoin.Addin.Services
                 do
                 {
                     _scanAgain = false;
+                    OutlookPresence.Pulse();
                     JoinSettings settings = JoinSettings.Load();
                     if (!settings.Enabled) return;
+                    bool force = _forcePublish;
+                    _forcePublish = false;
+                    try { PublishSchedule(settings.SkipTentative, force); }
+                    catch (Exception ex) { AddinLog.Error("Список встреч", ex); }
                     List<Hit> hits = Collect(settings.SkipTentative);
                     for (int i = 0; i < hits.Count; i++)
                         Consider(hits[i], settings);
                 }
-                while (_scanAgain && ++passes < 3);
+                while ((_scanAgain || _forcePublish) && ++passes < 3);
             }
             catch (Exception ex)
             {
@@ -172,6 +228,8 @@ namespace TelemostJoin.Addin.Services
             Outlook.MAPIFolder cal = null;
             Outlook.Items items = null;
             Outlook.Items filtered = null;
+            bool previousIgnore = _ignoreCalendar;
+            _ignoreCalendar = true;
             try
             {
                 cal = _app.Session.GetDefaultFolder(Outlook.OlDefaultFolders.olFolderCalendar);
@@ -217,6 +275,7 @@ namespace TelemostJoin.Addin.Services
             }
             finally
             {
+                _ignoreCalendar = previousIgnore;
                 Release(filtered);
                 Release(items);
                 Release(cal);
@@ -504,6 +563,30 @@ namespace TelemostJoin.Addin.Services
             if (ms > 600000) ms = 600000;
             _exact.Interval = ms;
             _exact.Start();
+        }
+
+        void PublishSchedule(bool skipTentative, bool force)
+        {
+            if (!force && DateTime.UtcNow < _nextPublishUtc) return;
+            _nextPublishUtc = DateTime.UtcNow.AddMinutes(2);
+            List<Hit> wide = CollectRange(
+                DateTime.Now.AddHours(-1), DateTime.Now.AddHours(36), false, true, skipTentative);
+            var notes = new List<ScheduledMeeting>();
+            DateTime now = DateTime.Now;
+            for (int i = 0; i < wide.Count; i++)
+            {
+                Hit hit = wide[i];
+                DateTime end = hit.End <= hit.Start ? hit.Start.AddMinutes(30) : hit.End;
+                if (now >= end) continue;
+                var note = new ScheduledMeeting();
+                note.Key = hit.Key;
+                note.Subject = hit.Subject;
+                note.Start = hit.Start;
+                note.End = hit.End;
+                note.Url = hit.Url;
+                notes.Add(note);
+            }
+            MeetingSchedule.Save(notes);
         }
 
         static string OutlookDate(DateTime dt)
