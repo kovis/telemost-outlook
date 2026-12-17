@@ -11,6 +11,12 @@ namespace TelemostJoin.Addin.Services
 
     public static class JoinPlan
     {
+        public const int LeadSeconds = 5;
+
+        public static DateTime OpenAt(DateTime start)
+        {
+            return start.AddSeconds(-LeadSeconds);
+        }
         public static bool Skip(bool allDay, bool canceled, bool declined)
         {
             return Skip(allDay, canceled, declined, false, false);
@@ -23,15 +29,14 @@ namespace TelemostJoin.Addin.Services
         }
 
         /// <summary>
-        /// Auto-open only in the first grace minutes. Later, while the meeting
-        /// still goes on, ask once — opening a browser for a meeting that
-        /// started hours ago would steal the screen.
+        /// Auto-open from a few seconds before the start through the grace
+        /// window. Later, while the meeting still goes on, ask once.
         /// </summary>
         public static JoinDecision Decide(DateTime now, DateTime start, DateTime end, int graceMinutes, bool latePrompt)
         {
             graceMinutes = JoinSettings.ClampGrace(graceMinutes);
             if (end <= start) end = start.AddMinutes(30);
-            if (now < start || now >= end) return JoinDecision.Ignore;
+            if (now >= end || now < OpenAt(start)) return JoinDecision.Ignore;
             if ((now - start).TotalMinutes <= graceMinutes) return JoinDecision.AutoOpen;
             return latePrompt ? JoinDecision.Prompt : JoinDecision.Ignore;
         }
@@ -53,7 +58,7 @@ namespace TelemostJoin.Addin.Services
             if (snoozeSeconds < 1) snoozeSeconds = 1;
             if (lastChanceSeconds < 0) lastChanceSeconds = 0;
             DateTime last = start.AddSeconds(-lastChanceSeconds);
-            if (now >= last) return start;
+            if (now >= last) return OpenAt(start);
             DateTime wake = now.AddSeconds(snoozeSeconds);
             if (wake > last) wake = last;
             if (wake <= now) wake = now.AddSeconds(1);

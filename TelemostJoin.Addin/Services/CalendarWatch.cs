@@ -10,7 +10,7 @@ namespace TelemostJoin.Addin.Services
 {
     /// <summary>
     /// Polls the default calendar. Outlook reminders are not required:
-    /// the link opens at the start time even when the reminder popup is silent.
+    /// the link opens a few seconds before the start even when the reminder popup is silent.
     /// </summary>
     public sealed class CalendarWatch : IDisposable
     {
@@ -304,7 +304,7 @@ namespace TelemostJoin.Addin.Services
             }
             if (_prompts.Contains(hit.Key))
             {
-                Arm(hit.Start);
+                Arm(JoinPlan.OpenAt(hit.Start));
                 return;
             }
             if (IsSnoozed(hit.Key, now))
@@ -315,7 +315,7 @@ namespace TelemostJoin.Addin.Services
             if (JoinPlan.ShouldWarn(now, hit.Start, settings.WarnMinutes))
             {
                 ShowEarly(hit, settings);
-                Arm(hit.Start);
+                Arm(JoinPlan.OpenAt(hit.Start));
                 return;
             }
             ArmUpcoming(hit, settings);
@@ -336,7 +336,7 @@ namespace TelemostJoin.Addin.Services
         void ArmUpcoming(Hit hit, JoinSettings settings)
         {
             DateTime now = DateTime.Now;
-            DateTime wake = hit.Start;
+            DateTime wake = JoinPlan.OpenAt(hit.Start);
             if (settings.WarnMinutes > 0)
             {
                 DateTime warnAt = hit.Start.AddMinutes(-settings.WarnMinutes);
@@ -390,9 +390,16 @@ namespace TelemostJoin.Addin.Services
                     }
                     else if (snooze.HasValue)
                     {
-                        _snoozeUntil[hit.Key] = snooze.Value;
-                        AddinLog.Info("Предупреждение вернётся в " + snooze.Value.ToString("t") + ": " + hit.Subject);
-                        Arm(snooze.Value);
+                        if (snooze.Value <= DateTime.Now)
+                        {
+                            Scan();
+                        }
+                        else
+                        {
+                            _snoozeUntil[hit.Key] = snooze.Value;
+                            AddinLog.Info("Предупреждение вернётся в " + snooze.Value.ToString("t") + ": " + hit.Subject);
+                            Arm(snooze.Value);
+                        }
                     }
                 };
                 form.Show();

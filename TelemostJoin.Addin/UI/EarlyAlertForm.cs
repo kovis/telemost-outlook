@@ -89,7 +89,7 @@ namespace TelemostJoin.Addin.UI
 
             var hint = new Label();
             hint.Text = string.IsNullOrEmpty(hintOverride)
-                ? "Откроется само в " + start.ToString("t")
+                ? "Откроется за " + JoinPlan.LeadSeconds + " секунд до начала"
                 : hintOverride;
             hint.Font = new Font("Segoe UI", 8.5f);
             hint.ForeColor = Color.FromArgb(120, 124, 132);
@@ -239,7 +239,7 @@ namespace TelemostJoin.Addin.UI
         {
             TickCount();
             DateTime now = DateTime.Now;
-            if (now >= _start)
+            if (now >= JoinPlan.OpenAt(_start))
             {
                 if (_startFired) return;
                 _startFired = true;

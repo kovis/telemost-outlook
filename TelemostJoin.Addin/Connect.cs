@@ -31,7 +31,7 @@ namespace TelemostJoin.Addin
             "<button id=\"btnSettingsCal\" label=\"Вовремя\" size=\"large\" " +
             "onAction=\"OnSettings\" getImage=\"GetButtonImage\" " +
             "screentip=\"Открывать Телемост при начале встречи\" " +
-            "supertip=\"За 2 минуты окно поверх других программ и звук. В момент начала откроется приложение Телемост\"/>" +
+            "supertip=\"За 2 минуты окно поверх других программ. За 5 секунд до начала откроется Телемост\"/>" +
             "</group></tab>" +
             "</tabs></ribbon></customUI>";
 
@@ -163,7 +163,7 @@ namespace TelemostJoin.Addin
                 JoinSettings settings = JoinSettings.Load();
                 DateTime demoAt = DateTime.Now.AddSeconds(8);
                 string hint = "Проверка. Настоящее начало " + when.ToString("g")
-                    + ". По нулю откроется Телемост. «Пропустить» — не входить.";
+                    + ". За 5 секунд до нуля откроется Телемост. «Пропустить» — не входить.";
                 var form = new EarlyAlertForm(
                     string.IsNullOrEmpty(subject) ? "(без темы)" : subject,
                     demoAt, settings.PlaySound, hint);

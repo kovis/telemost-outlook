@@ -27,6 +27,8 @@ namespace TelemostJoin.Smoke
             DateTime start = new DateTime(2026, 12, 17, 9, 0, 0);
             DateTime end = new DateTime(2026, 12, 17, 9, 20, 0);
             Eq(JoinDecision.Ignore, JoinPlan.Decide(start.AddMinutes(-1), start, end, 3, true), "before");
+            Eq(JoinDecision.Ignore, JoinPlan.Decide(start.AddSeconds(-6), start, end, 3, true), "6s early");
+            Eq(JoinDecision.AutoOpen, JoinPlan.Decide(JoinPlan.OpenAt(start), start, end, 3, true), "5s early");
             Eq(JoinDecision.AutoOpen, JoinPlan.Decide(start, start, end, 3, true), "at start");
             Eq(JoinDecision.AutoOpen, JoinPlan.Decide(start.AddMinutes(2), start, end, 3, true), "2 min");
             Eq(JoinDecision.Prompt, JoinPlan.Decide(start.AddMinutes(10), start, end, 3, true), "10 min");
@@ -52,7 +54,7 @@ namespace TelemostJoin.Smoke
             DateTime mid = start.AddSeconds(-30);
             if (JoinPlan.SnoozeWake(mid, start, 45, 20) != start.AddSeconds(-20)) Fail("snooze last chance");
             DateTime close = start.AddSeconds(-10);
-            if (JoinPlan.SnoozeWake(close, start, 45, 20) != start) Fail("snooze inside last chance");
+            if (JoinPlan.SnoozeWake(close, start, 45, 20) != JoinPlan.OpenAt(start)) Fail("snooze inside last chance");
 
             string dir = Path.Combine(Path.GetTempPath(), "telemost-join-smoke-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);

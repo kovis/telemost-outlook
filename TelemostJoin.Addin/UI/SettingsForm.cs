@@ -31,7 +31,7 @@ namespace TelemostJoin.Addin.UI
             JoinSettings s = JoinSettings.Load();
 
             var lead = new Label();
-            lead.Text = "За пару минут до начала окно встаёт поверх других программ и повторяет звук. В момент начала открывается приложение Яндекс Телемост с этой ссылкой.";
+            lead.Text = "За пару минут до начала окно встаёт поверх других программ. Ссылка открывается за 5 секунд до начала.";
             lead.AutoSize = false;
             lead.Location = new Point(16, 12);
             lead.Size = new Size(428, 52);
