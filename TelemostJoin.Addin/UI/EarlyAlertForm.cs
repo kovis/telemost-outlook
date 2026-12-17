@@ -13,12 +13,10 @@ namespace TelemostJoin.Addin.UI
     /// </summary>
     public sealed class EarlyAlertForm : Form
     {
-        const int ReplaySeconds = 15;
         readonly DateTime _start;
         readonly bool _playSound;
         readonly Label _count;
         readonly Timer _clock;
-        int _sinceSound;
         bool _finalBurst;
         bool _startFired;
         public bool OpenRequested;
@@ -104,7 +102,7 @@ namespace TelemostJoin.Addin.UI
             bool canSnooze = start.AddSeconds(-20) > DateTime.Now.AddSeconds(5);
             var open = Pill("Открыть", Green, Color.White, Green, 16, 108);
             open.Click += delegate { OpenRequested = true; Close(); };
-            var snooze = Pill("Ещё 20 с", Color.White, Color.FromArgb(28, 28, 28), Color.FromArgb(226, 228, 232), 132, 96);
+            var snooze = Pill("За 20 с", Color.White, Color.FromArgb(28, 28, 28), Color.FromArgb(226, 228, 232), 132, 96);
             snooze.Enabled = canSnooze;
             if (!canSnooze) snooze.ForeColor = Color.FromArgb(180, 184, 190);
             snooze.Click += delegate
@@ -143,6 +141,7 @@ namespace TelemostJoin.Addin.UI
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             Location = new Point(wa.Right - Width - 20, wa.Bottom - Height - 20);
 
+            if ((_start - DateTime.Now).TotalSeconds <= 20) _finalBurst = true;
             if (_playSound) AlarmSound.PlayBurst();
             _clock = new Timer();
             _clock.Interval = 1000;
@@ -239,7 +238,6 @@ namespace TelemostJoin.Addin.UI
         void OnTick(object sender, EventArgs e)
         {
             TickCount();
-            _sinceSound++;
             DateTime now = DateTime.Now;
             if (now >= _start)
             {
@@ -248,23 +246,12 @@ namespace TelemostJoin.Addin.UI
                 if (StartReached != null) StartReached(this, EventArgs.Empty);
                 return;
             }
-            double left = (_start - now).TotalSeconds;
-            if (!_finalBurst && left <= 20)
+            if (!_finalBurst && (_start - now).TotalSeconds <= 20)
             {
                 _finalBurst = true;
-                Burst();
+                Flash();
+                if (_playSound) AlarmSound.PlayBurst();
             }
-            else if (_sinceSound >= ReplaySeconds)
-            {
-                Burst();
-            }
-        }
-
-        void Burst()
-        {
-            _sinceSound = 0;
-            Flash();
-            if (_playSound) AlarmSound.PlayBurst();
         }
 
         void TickCount()

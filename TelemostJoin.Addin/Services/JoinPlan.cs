@@ -13,7 +13,13 @@ namespace TelemostJoin.Addin.Services
     {
         public static bool Skip(bool allDay, bool canceled, bool declined)
         {
-            return allDay || canceled || declined;
+            return Skip(allDay, canceled, declined, false, false);
+        }
+
+        public static bool Skip(bool allDay, bool canceled, bool declined, bool tentative, bool skipTentative)
+        {
+            if (allDay || canceled || declined) return true;
+            return skipTentative && tentative;
         }
 
         /// <summary>

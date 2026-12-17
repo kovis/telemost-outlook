@@ -10,6 +10,7 @@ namespace TelemostJoin.Addin.Services
         public bool Enabled = true;
         public bool PlaySound = true;
         public bool LatePrompt = true;
+        public bool SkipTentative = true;
         public int GraceMinutes = 3;
         public int WarnMinutes = 2;
 
@@ -35,6 +36,7 @@ namespace TelemostJoin.Addin.Services
                     if (key == "Enabled") s.Enabled = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase);
                     else if (key == "PlaySound") s.PlaySound = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase);
                     else if (key == "LatePrompt") s.LatePrompt = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase);
+                    else if (key == "SkipTentative") s.SkipTentative = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase);
                     else if (key == "GraceMinutes")
                     {
                         int n;
@@ -69,6 +71,7 @@ namespace TelemostJoin.Addin.Services
                 sb.Append("Enabled=").Append(Enabled ? "true" : "false").AppendLine();
                 sb.Append("PlaySound=").Append(PlaySound ? "true" : "false").AppendLine();
                 sb.Append("LatePrompt=").Append(LatePrompt ? "true" : "false").AppendLine();
+                sb.Append("SkipTentative=").Append(SkipTentative ? "true" : "false").AppendLine();
                 sb.Append("GraceMinutes=").Append(GraceMinutes.ToString(CultureInfo.InvariantCulture)).AppendLine();
                 sb.Append("WarnMinutes=").Append(WarnMinutes.ToString(CultureInfo.InvariantCulture)).AppendLine();
                 File.WriteAllText(FilePath, sb.ToString(), Encoding.UTF8);

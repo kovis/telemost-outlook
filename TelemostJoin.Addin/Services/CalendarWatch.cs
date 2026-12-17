@@ -119,7 +119,7 @@ namespace TelemostJoin.Addin.Services
                     _scanAgain = false;
                     JoinSettings settings = JoinSettings.Load();
                     if (!settings.Enabled) return;
-                    List<Hit> hits = Collect();
+                    List<Hit> hits = Collect(settings.SkipTentative);
                     for (int i = 0; i < hits.Count; i++)
                         Consider(hits[i], settings);
                 }
@@ -135,9 +135,9 @@ namespace TelemostJoin.Addin.Services
             }
         }
 
-        List<Hit> Collect()
+        List<Hit> Collect(bool skipTentative)
         {
-            return CollectRange(DateTime.Today.AddDays(-1), DateTime.Now.AddMinutes(10), true, false);
+            return CollectRange(DateTime.Today.AddDays(-1), DateTime.Now.AddMinutes(10), true, false, skipTentative);
         }
 
         /// <summary>
@@ -148,7 +148,7 @@ namespace TelemostJoin.Addin.Services
             subject = null;
             url = null;
             when = DateTime.MinValue;
-            List<Hit> hits = CollectRange(DateTime.Now.AddHours(-6), DateTime.Now.AddDays(14), false, true);
+            List<Hit> hits = CollectRange(DateTime.Now.AddHours(-6), DateTime.Now.AddDays(14), false, true, JoinSettings.Load().SkipTentative);
             Hit next = null;
             DateTime now = DateTime.Now;
             for (int i = 0; i < hits.Count; i++)
@@ -166,7 +166,7 @@ namespace TelemostJoin.Addin.Services
             return true;
         }
 
-        List<Hit> CollectRange(DateTime from, DateTime to, bool logFirstScan, bool alwaysReadBody)
+        List<Hit> CollectRange(DateTime from, DateTime to, bool logFirstScan, bool alwaysReadBody, bool skipTentative)
         {
             var hits = new List<Hit>();
             Outlook.MAPIFolder cal = null;
@@ -198,7 +198,7 @@ namespace TelemostJoin.Addin.Services
                     {
                         if (appt != null)
                         {
-                            Hit hit = TryMap(appt, alwaysReadBody);
+                            Hit hit = TryMap(appt, alwaysReadBody, skipTentative);
                             if (hit != null) hits.Add(hit);
                         }
                     }
@@ -224,16 +224,18 @@ namespace TelemostJoin.Addin.Services
             return hits;
         }
 
-        Hit TryMap(Outlook.AppointmentItem appt, bool alwaysReadBody)
+        Hit TryMap(Outlook.AppointmentItem appt, bool alwaysReadBody, bool skipTentative)
         {
             if (appt.RecurrenceState == Outlook.OlRecurrenceState.olApptMaster) return null;
             bool canceled = false;
             bool declined = false;
+            bool tentative = false;
             try { canceled = appt.MeetingStatus == Outlook.OlMeetingStatus.olMeetingCanceled; } catch { }
             try { declined = appt.ResponseStatus == Outlook.OlResponseStatus.olResponseDeclined; } catch { }
+            try { tentative = appt.ResponseStatus == Outlook.OlResponseStatus.olResponseTentative; } catch { }
             bool allDay = false;
             try { allDay = appt.AllDayEvent; } catch { }
-            if (JoinPlan.Skip(allDay, canceled, declined)) return null;
+            if (JoinPlan.Skip(allDay, canceled, declined, tentative, skipTentative)) return null;
 
             DateTime start = appt.Start;
             DateTime end = appt.End;
@@ -292,7 +294,7 @@ namespace TelemostJoin.Addin.Services
             if (decision == JoinDecision.AutoOpen)
             {
                 CloseAlert(hit.Key);
-                OpenNow(hit, settings);
+                OpenNow(hit);
                 return;
             }
             if (decision == JoinDecision.Prompt)
@@ -356,7 +358,7 @@ namespace TelemostJoin.Addin.Services
                 form.StartReached += delegate
                 {
                     if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) return;
-                    OpenNow(hit, settings);
+                    OpenNow(hit);
                     if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) CloseAlert(hit.Key);
                 };
                 form.FormClosed += delegate
@@ -419,7 +421,7 @@ namespace TelemostJoin.Addin.Services
             for (int i = 0; i < keys.Length; i++) CloseAlert(keys[i]);
         }
 
-        void OpenNow(Hit hit, JoinSettings settings)
+        void OpenNow(Hit hit)
         {
             _state.MarkOpened(hit.Key);
             if (!TelemostLauncher.TryOpen(hit.Url))
@@ -428,7 +430,6 @@ namespace TelemostJoin.Addin.Services
                 NoteFailure(hit.Key, hit.Subject);
                 return;
             }
-            if (settings.PlaySound) AlarmSound.PlayBurst();
             AddinLog.Info("Открыта ссылка: " + hit.Subject);
         }
 
@@ -450,7 +451,6 @@ namespace TelemostJoin.Addin.Services
                             NoteFailure(hit.Key, hit.Subject);
                             return;
                         }
-                        if (settings.PlaySound) AlarmSound.PlayBurst();
                         AddinLog.Info("Открыта из вопроса: " + hit.Subject);
                     }
                     else if (form.UserDismissed)
