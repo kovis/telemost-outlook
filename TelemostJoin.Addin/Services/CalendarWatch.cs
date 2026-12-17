@@ -352,7 +352,6 @@ namespace TelemostJoin.Addin.Services
                 now, hit.Start, hit.End, settings.GraceMinutes, settings.LatePrompt);
             if (decision == JoinDecision.AutoOpen)
             {
-                CloseAlert(hit.Key);
                 OpenNow(hit);
                 return;
             }
@@ -416,9 +415,7 @@ namespace TelemostJoin.Addin.Services
                 _alerts[hit.Key] = form;
                 form.StartReached += delegate
                 {
-                    if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) return;
                     OpenNow(hit);
-                    if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) CloseAlert(hit.Key);
                 };
                 form.FormClosed += delegate
                 {
@@ -489,6 +486,7 @@ namespace TelemostJoin.Addin.Services
 
         void OpenNow(Hit hit)
         {
+            if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) return;
             _state.MarkOpened(hit.Key);
             if (!TelemostLauncher.TryOpen(hit.Url))
             {

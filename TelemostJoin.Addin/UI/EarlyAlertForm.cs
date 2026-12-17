@@ -16,9 +16,13 @@ namespace TelemostJoin.Addin.UI
         readonly DateTime _start;
         readonly bool _playSound;
         readonly Label _count;
+        readonly Label _hint;
+        readonly Button _snooze;
         readonly Timer _clock;
+        readonly bool _customHint;
         bool _finalBurst;
         bool _startFired;
+        bool _latePaint;
         public bool OpenRequested;
         public bool SkipRequested;
         public bool SuppressCloseAction;
@@ -85,27 +89,27 @@ namespace TelemostJoin.Addin.UI
             _count.TextAlign = ContentAlignment.MiddleLeft;
             _count.Location = new Point(14, 52);
             _count.Size = new Size(78, 32);
-            TickCount();
 
-            var hint = new Label();
-            hint.Text = string.IsNullOrEmpty(hintOverride)
-                ? "Откроется за " + JoinPlan.LeadSeconds + " секунд до начала"
-                : hintOverride;
-            hint.Font = new Font("Segoe UI", 8.5f);
-            hint.ForeColor = Color.FromArgb(120, 124, 132);
-            hint.BackColor = Color.White;
-            hint.AutoSize = false;
-            hint.UseMnemonic = false;
-            hint.Location = new Point(96, 54);
-            hint.Size = new Size(248, 32);
+            _customHint = !string.IsNullOrEmpty(hintOverride);
+            _hint = new Label();
+            _hint.Text = _customHint
+                ? hintOverride
+                : "Откроется за " + JoinPlan.LeadSeconds + " секунд до начала";
+            _hint.Font = new Font("Segoe UI", 8.5f);
+            _hint.ForeColor = Color.FromArgb(120, 124, 132);
+            _hint.BackColor = Color.White;
+            _hint.AutoSize = false;
+            _hint.UseMnemonic = false;
+            _hint.Location = new Point(96, 54);
+            _hint.Size = new Size(248, 32);
 
             bool canSnooze = start.AddSeconds(-20) > DateTime.Now.AddSeconds(5);
             var open = Pill("Открыть", Green, Color.White, Green, 16, 108);
             open.Click += delegate { OpenRequested = true; Close(); };
-            var snooze = Pill("За 20 с", Color.White, Color.FromArgb(28, 28, 28), Color.FromArgb(226, 228, 232), 132, 96);
-            snooze.Enabled = canSnooze;
-            if (!canSnooze) snooze.ForeColor = Color.FromArgb(180, 184, 190);
-            snooze.Click += delegate
+            _snooze = Pill("За 20 с", Color.White, Color.FromArgb(28, 28, 28), Color.FromArgb(226, 228, 232), 132, 96);
+            _snooze.Enabled = canSnooze;
+            if (!canSnooze) _snooze.ForeColor = Color.FromArgb(180, 184, 190);
+            _snooze.Click += delegate
             {
                 SnoozeUntil = _start.AddSeconds(-20);
                 Close();
@@ -118,17 +122,17 @@ namespace TelemostJoin.Addin.UI
             Controls.Add(title);
             Controls.Add(close);
             Controls.Add(_count);
-            Controls.Add(hint);
+            Controls.Add(_hint);
             Controls.Add(open);
-            Controls.Add(snooze);
+            Controls.Add(_snooze);
             Controls.Add(skip);
 
             if (!string.IsNullOrEmpty(hintOverride) && hintOverride.Length > 48)
             {
-                hint.Height = 48;
+                _hint.Height = 48;
                 ClientSize = new Size(360, 148);
                 open.Top += 16;
-                snooze.Top += 16;
+                _snooze.Top += 16;
                 skip.Top += 16;
             }
 
@@ -136,12 +140,13 @@ namespace TelemostJoin.Addin.UI
             eyebrow.MouseDown += BeginDrag;
             title.MouseDown += BeginDrag;
             _count.MouseDown += BeginDrag;
-            hint.MouseDown += BeginDrag;
+            _hint.MouseDown += BeginDrag;
 
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             Location = new Point(wa.Right - Width - 20, wa.Bottom - Height - 20);
 
             if ((_start - DateTime.Now).TotalSeconds <= 20) _finalBurst = true;
+            TickCount(DateTime.Now);
             if (_playSound) AlarmSound.PlayBurst();
             _clock = new Timer();
             _clock.Interval = 1000;
@@ -153,6 +158,7 @@ namespace TelemostJoin.Addin.UI
         public event EventHandler StartReached;
 
         static readonly Color Green = Color.FromArgb(34, 176, 90);
+        static readonly Color LateRed = Color.FromArgb(214, 40, 40);
 
         protected override CreateParams CreateParams
         {
@@ -181,7 +187,7 @@ namespace TelemostJoin.Addin.UI
             base.OnPaint(e);
             using (var pen = new Pen(Color.FromArgb(232, 234, 238)))
                 e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-            using (var accent = new SolidBrush(Green))
+            using (var accent = new SolidBrush(_latePaint ? LateRed : Green))
                 e.Graphics.FillRectangle(accent, 0, 14, 3, 28);
         }
 
@@ -230,15 +236,21 @@ namespace TelemostJoin.Addin.UI
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!OpenRequested && !SkipRequested && !SuppressCloseAction && !SnoozeUntil.HasValue)
+            if (!_startFired && !OpenRequested && !SkipRequested && !SuppressCloseAction && !SnoozeUntil.HasValue)
                 SnoozeUntil = JoinPlan.SnoozeWake(DateTime.Now, _start, 45, 20);
             base.OnFormClosing(e);
         }
 
         void OnTick(object sender, EventArgs e)
         {
-            TickCount();
             DateTime now = DateTime.Now;
+            TickCount(now);
+            if (now >= _start.AddSeconds(JoinPlan.LateHoldSeconds))
+            {
+                SuppressCloseAction = true;
+                Close();
+                return;
+            }
             if (now >= JoinPlan.OpenAt(_start))
             {
                 if (_startFired) return;
@@ -254,15 +266,28 @@ namespace TelemostJoin.Addin.UI
             }
         }
 
-        void TickCount()
+        void TickCount(DateTime now)
         {
-            TimeSpan left = _start - DateTime.Now;
-            if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-            int mins = (int)left.TotalMinutes;
-            _count.Text = mins.ToString("00") + ":" + left.Seconds.ToString("00");
-            _count.ForeColor = left.TotalSeconds <= 20 && left.TotalSeconds > 0
-                ? Green
-                : Color.FromArgb(28, 28, 28);
+            TimeSpan until = _start - now;
+            if (until > TimeSpan.Zero)
+            {
+                int mins = (int)until.TotalMinutes;
+                _count.Text = mins.ToString("00") + ":" + until.Seconds.ToString("00");
+                _count.ForeColor = until.TotalSeconds <= 20
+                    ? Green
+                    : Color.FromArgb(28, 28, 28);
+                return;
+            }
+            TimeSpan late = now - _start;
+            int lateMins = (int)late.TotalMinutes;
+            _count.Text = lateMins.ToString("00") + ":" + late.Seconds.ToString("00");
+            _count.ForeColor = LateRed;
+            if (_latePaint) return;
+            _latePaint = true;
+            _snooze.Enabled = false;
+            _snooze.ForeColor = Color.FromArgb(180, 184, 190);
+            if (!_customHint) _hint.Text = "Опоздание";
+            Invalidate();
         }
 
         void Flash()

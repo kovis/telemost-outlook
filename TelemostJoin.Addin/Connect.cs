@@ -31,7 +31,7 @@ namespace TelemostJoin.Addin
             "<button id=\"btnSettingsCal\" label=\"Вовремя\" size=\"large\" " +
             "onAction=\"OnSettings\" getImage=\"GetButtonImage\" " +
             "screentip=\"Открывать Телемост при начале встречи\" " +
-            "supertip=\"За 2 минуты окно поверх других программ. За 5 секунд до начала откроется Телемост\"/>" +
+            "supertip=\"За 2 минуты окно поверх других программ. За 5 секунд до начала откроется Телемост и ещё 2 минуты окно показывает опоздание.\"/>" +
             "</group></tab>" +
             "</tabs></ribbon></customUI>";
 

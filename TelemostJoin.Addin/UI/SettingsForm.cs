@@ -169,7 +169,7 @@ namespace TelemostJoin.Addin.UI
                 }
             }
             catch { }
-            return "Версия 1.2.0";
+            return "Версия 1.2.1";
         }
 
         void SaveAndClose()

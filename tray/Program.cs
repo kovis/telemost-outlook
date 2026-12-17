@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -62,7 +63,11 @@ namespace Vovremya.Tray
         string _badge;
         bool _inTick;
         bool _quit;
-        bool _showingMenu;
+        static readonly FieldInfo IconWindowField = typeof(NotifyIcon).GetField(
+            "window", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        [DllImport("user32.dll")]
+        static extern bool SetForegroundWindow(IntPtr hWnd);
 
         public TrayApp()
         {
@@ -84,18 +89,36 @@ namespace Vovremya.Tray
 
         void OnIconMouseUp(object sender, MouseEventArgs e)
         {
-            if (_quit || _showingMenu) return;
+            if (_quit) return;
             if (e.Button != MouseButtons.Left && e.Button != MouseButtons.Right) return;
-            _showingMenu = true;
-            try
+            if (_menu.Visible)
             {
-                FillMenu();
-                _menu.Show(Cursor.Position);
+                _menu.Close();
+                return;
             }
-            finally
-            {
-                _showingMenu = false;
-            }
+            ShowRaisedMenu();
+        }
+
+        void ShowRaisedMenu()
+        {
+            FillMenu();
+            NativeWindow window = IconWindowField == null ? null : IconWindowField.GetValue(_icon) as NativeWindow;
+            if (window != null && window.Handle != IntPtr.Zero) SetForegroundWindow(window.Handle);
+            Point cursor = Cursor.Position;
+            Rectangle work = Screen.FromPoint(cursor).WorkingArea;
+            Size size = _menu.GetPreferredSize(Size.Empty);
+            if (size.Width < 40) size.Width = 180;
+            if (size.Height < 24) size.Height = 48;
+            const int gap = 20;
+            int x = cursor.X;
+            int y = cursor.Y < work.Top + 80
+                ? work.Top + gap
+                : work.Bottom - gap - size.Height;
+            if (x + size.Width > work.Right) x = work.Right - size.Width;
+            if (x < work.Left) x = work.Left;
+            if (y + size.Height > work.Bottom - gap) y = work.Bottom - gap - size.Height;
+            if (y < work.Top) y = work.Top;
+            _menu.Show(new Point(x, y));
         }
 
         void FillMenu()
@@ -159,6 +182,7 @@ namespace Vovremya.Tray
             CloseLate();
             Icon shown = _icon.Icon;
             _icon.Visible = false;
+            _icon.ContextMenuStrip = null;
             try { _menu.Dispose(); } catch { }
             _icon.Dispose();
             if (_drawn != null && _drawn != shown) _drawn.Dispose();
@@ -404,7 +428,6 @@ namespace Vovremya.Tray
                 now, hit.Start, hit.End, settings.GraceMinutes, settings.LatePrompt);
             if (decision == JoinDecision.AutoOpen)
             {
-                CloseAlert(hit.Key, true);
                 OpenNow(hit);
                 return;
             }
@@ -440,9 +463,7 @@ namespace Vovremya.Tray
                 _alerts[hit.Key] = form;
                 form.StartReached += delegate
                 {
-                    if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) return;
                     OpenNow(hit);
-                    if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) CloseAlert(hit.Key, true);
                 };
                 form.FormClosed += delegate
                 {
@@ -520,6 +541,7 @@ namespace Vovremya.Tray
 
         void OpenNow(ScheduledMeeting hit)
         {
+            if (_state.IsOpened(hit.Key) || _state.IsDismissed(hit.Key)) return;
             _state.MarkOpened(hit.Key);
             if (!TelemostLauncher.TryOpen(hit.Url))
             {

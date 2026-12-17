@@ -12,6 +12,7 @@ namespace TelemostJoin.Addin.Services
     public static class JoinPlan
     {
         public const int LeadSeconds = 5;
+        public const int LateHoldSeconds = 120;
 
         public static DateTime OpenAt(DateTime start)
         {
