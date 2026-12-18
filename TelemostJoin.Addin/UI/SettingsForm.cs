@@ -51,7 +51,7 @@ namespace TelemostJoin.Addin.UI
             var warnMin = Unit(220);
 
             var graceLabel = new Label();
-            graceLabel.Text = "Само открывать, если с начала прошло не больше";
+            graceLabel.Text = "Само открывать, если опоздание не больше";
             graceLabel.AutoSize = false;
             graceLabel.Location = new Point(16, 252);
             graceLabel.Size = new Size(300, 36);
@@ -169,7 +169,7 @@ namespace TelemostJoin.Addin.UI
                 }
             }
             catch { }
-            return "Версия 1.2.1";
+            return "Версия 1.2.2";
         }
 
         void SaveAndClose()

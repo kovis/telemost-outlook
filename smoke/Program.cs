@@ -42,6 +42,7 @@ namespace TelemostJoin.Smoke
             if (JoinPlan.Skip(false, false, false)) Fail("normal skipped");
             if (!JoinPlan.Skip(false, false, false, true, true)) Fail("tentative skipped");
             if (JoinPlan.Skip(false, false, false, true, false)) Fail("tentative kept");
+            if (!JoinPlan.Skip(false, false, false, false, true, true)) Fail("not responded");
 
             if (JoinPlan.ShouldWarn(start.AddMinutes(-3), start, 2)) Fail("warn too early");
             if (!JoinPlan.ShouldWarn(start.AddMinutes(-2), start, 2)) Fail("warn at 2");

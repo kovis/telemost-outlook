@@ -289,12 +289,14 @@ namespace TelemostJoin.Addin.Services
             bool canceled = false;
             bool declined = false;
             bool tentative = false;
+            bool notResponded = false;
             try { canceled = appt.MeetingStatus == Outlook.OlMeetingStatus.olMeetingCanceled; } catch { }
             try { declined = appt.ResponseStatus == Outlook.OlResponseStatus.olResponseDeclined; } catch { }
             try { tentative = appt.ResponseStatus == Outlook.OlResponseStatus.olResponseTentative; } catch { }
+            try { notResponded = appt.ResponseStatus == Outlook.OlResponseStatus.olResponseNotResponded; } catch { }
             bool allDay = false;
             try { allDay = appt.AllDayEvent; } catch { }
-            if (JoinPlan.Skip(allDay, canceled, declined, tentative, skipTentative)) return null;
+            if (JoinPlan.Skip(allDay, canceled, declined, tentative, skipTentative, notResponded)) return null;
 
             DateTime start = appt.Start;
             DateTime end = appt.End;
@@ -357,6 +359,7 @@ namespace TelemostJoin.Addin.Services
             }
             if (decision == JoinDecision.Prompt)
             {
+                if (IsSnoozed(hit.Key, now)) return;
                 if (!_prompts.Contains(hit.Key)) ShowPrompt(hit, settings);
                 return;
             }
@@ -517,10 +520,17 @@ namespace TelemostJoin.Addin.Services
                         }
                         AddinLog.Info("Открыта из вопроса: " + hit.Subject);
                     }
-                    else if (form.UserDismissed)
+                    else if (form.SkipRequested)
                     {
+                        _snoozeUntil.Remove(hit.Key);
                         _state.MarkDismissed(hit.Key);
-                        AddinLog.Info("Отложена: " + hit.Subject);
+                        AddinLog.Info("Пропущена: " + hit.Subject);
+                    }
+                    else
+                    {
+                        DateTime? snooze = form.SnoozeUntil;
+                        if (snooze.HasValue && snooze.Value > DateTime.Now)
+                            _snoozeUntil[hit.Key] = snooze.Value;
                     }
                 };
                 if (settings.PlaySound) AlarmSound.PlayBurst();

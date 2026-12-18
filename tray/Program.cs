@@ -433,6 +433,7 @@ namespace Vovremya.Tray
             }
             if (decision == JoinDecision.Prompt)
             {
+                if (IsSnoozed(hit.Key, now)) return;
                 if (!_busy.Contains(hit.Key)) ShowPrompt(hit, settings);
                 return;
             }
@@ -524,9 +525,16 @@ namespace Vovremya.Tray
                             NoteFailure(hit.Key, hit.Subject);
                         }
                     }
-                    else if (form.UserDismissed)
+                    else if (form.SkipRequested)
                     {
+                        _snoozeUntil.Remove(hit.Key);
                         _state.MarkDismissed(hit.Key);
+                    }
+                    else
+                    {
+                        DateTime? snooze = form.SnoozeUntil;
+                        if (snooze.HasValue && snooze.Value > DateTime.Now)
+                            _snoozeUntil[hit.Key] = snooze.Value;
                     }
                 };
                 if (settings.PlaySound) AlarmSound.PlayBurst();

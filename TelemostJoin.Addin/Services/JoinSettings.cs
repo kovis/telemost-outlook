@@ -11,7 +11,7 @@ namespace TelemostJoin.Addin.Services
         public bool PlaySound = true;
         public bool LatePrompt = true;
         public bool SkipTentative = true;
-        public int GraceMinutes = 3;
+        public int GraceMinutes = 5;
         public int WarnMinutes = 2;
 
         public static string FilePath
