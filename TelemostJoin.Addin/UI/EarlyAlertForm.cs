@@ -50,7 +50,7 @@ namespace TelemostJoin.Addin.UI
             Padding = new Padding(0);
 
             var eyebrow = new Label();
-            eyebrow.Text = "Вовремя";
+            eyebrow.Text = "Вовремя на встречу";
             eyebrow.Font = new Font("Segoe UI", 8f);
             eyebrow.ForeColor = Green;
             eyebrow.BackColor = Color.White;
