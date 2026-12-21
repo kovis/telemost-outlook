@@ -111,6 +111,11 @@ namespace TelemostJoin.Addin.UI
             if (!canSnooze) _snooze.ForeColor = Color.FromArgb(180, 184, 190);
             _snooze.Click += delegate
             {
+                if (_latePaint)
+                {
+                    Close();
+                    return;
+                }
                 SnoozeUntil = _start.AddSeconds(-20);
                 Close();
             };
@@ -284,8 +289,9 @@ namespace TelemostJoin.Addin.UI
             _count.ForeColor = LateRed;
             if (_latePaint) return;
             _latePaint = true;
-            _snooze.Enabled = false;
-            _snooze.ForeColor = Color.FromArgb(180, 184, 190);
+            _snooze.Text = "Закрыть";
+            _snooze.Enabled = true;
+            _snooze.ForeColor = Color.FromArgb(28, 28, 28);
             if (!_customHint) _hint.Text = "Опоздание";
             Invalidate();
         }
