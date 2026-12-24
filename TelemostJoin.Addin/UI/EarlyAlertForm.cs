@@ -41,7 +41,6 @@ namespace TelemostJoin.Addin.UI
             Text = Trim(subject);
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
-            TopMost = true;
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
             Font = PopupDpi.Px(9f, FontStyle.Regular);
@@ -153,8 +152,7 @@ namespace TelemostJoin.Addin.UI
             Point anchor = Cursor.Position;
             _dpi = new PopupDpi(this);
             _dpi.Apply(PopupDpi.FactorAt(anchor));
-            Rectangle wa = Screen.FromPoint(anchor).WorkingArea;
-            Location = new Point(wa.Right - Width - _dpi.Scale(20), wa.Bottom - Height - _dpi.Scale(20));
+            _dpi.PlaceInCorner(anchor);
 
             if ((_start - DateTime.Now).TotalSeconds <= 20) _finalBurst = true;
             TickCount(DateTime.Now);
@@ -178,6 +176,7 @@ namespace TelemostJoin.Addin.UI
                 const int CS_DROPSHADOW = 0x00020000;
                 CreateParams cp = base.CreateParams;
                 cp.ClassStyle |= CS_DROPSHADOW;
+                cp.ExStyle |= 0x00000008; // WS_EX_TOPMOST: the TopMost property would activate the window
                 return cp;
             }
         }
@@ -247,16 +246,19 @@ namespace TelemostJoin.Addin.UI
             SendMessage(Handle, 0xA1, 2, 0);
         }
 
+        /// <summary>
+        /// Stays on top without taking focus: a key typed into another window
+        /// must not press «Открыть» (the AcceptButton) before the meeting.
+        /// </summary>
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            try
-            {
-                Activate();
-                SetForegroundWindow(Handle);
-                Flash();
-            }
-            catch { }
+            Flash();
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -338,9 +340,6 @@ namespace TelemostJoin.Addin.UI
             if (subject.Length <= 80) return subject;
             return subject.Substring(0, 77) + "...";
         }
-
-        [DllImport("user32.dll")]
-        static extern bool SetForegroundWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
         static extern bool ReleaseCapture();

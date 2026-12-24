@@ -18,6 +18,7 @@ namespace TelemostJoin.Addin.UI
         readonly CheckBox _tray;
         readonly NumericUpDown _grace;
         readonly NumericUpDown _warn;
+        readonly PopupDpi _dpi;
 
         public SettingsForm()
         {
@@ -26,7 +27,8 @@ namespace TelemostJoin.Addin.UI
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new Font("Segoe UI", 10f);
+            AutoScaleMode = AutoScaleMode.None;
+            Font = PopupDpi.Px(10f, FontStyle.Regular);
             ClientSize = new Size(460, 404);
 
             JoinSettings s = JoinSettings.Load();
@@ -62,13 +64,13 @@ namespace TelemostJoin.Addin.UI
             version.Text = VersionText();
             version.AutoSize = true;
             version.ForeColor = Color.FromArgb(120, 124, 132);
-            version.Font = new Font("Segoe UI", 9f);
+            version.Font = PopupDpi.Px(9f, FontStyle.Regular);
             version.Location = new Point(16, 308);
 
             var page = new LinkLabel();
             page.Text = "github.com/kovis/telemost-outlook";
             page.AutoSize = true;
-            page.Font = new Font("Segoe UI", 9f);
+            page.Font = PopupDpi.Px(9f, FontStyle.Regular);
             page.LinkColor = Color.FromArgb(34, 120, 70);
             page.ActiveLinkColor = Color.FromArgb(24, 90, 52);
             page.Location = new Point(120, 308);
@@ -122,6 +124,19 @@ namespace TelemostJoin.Addin.UI
             Controls.Add(preview);
             Controls.Add(ok);
             Controls.Add(cancel);
+
+            _dpi = new PopupDpi(this);
+            _dpi.Apply(PopupDpi.FactorAt(Cursor.Position));
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == PopupDpi.WM_DPICHANGED && _dpi != null)
+            {
+                _dpi.OnDpiChanged(ref m);
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         CheckBox Check(string text, bool on, int y)
@@ -169,7 +184,7 @@ namespace TelemostJoin.Addin.UI
                 }
             }
             catch { }
-            return "Версия 1.2.4";
+            return "Версия 1.2.5";
         }
 
         void SaveAndClose()

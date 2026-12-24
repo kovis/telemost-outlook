@@ -60,6 +60,28 @@ namespace TelemostJoin.Addin.UI
             _form.Invalidate(true);
         }
 
+        /// <summary>
+        /// Bottom-right corner of the anchor's screen, above any meeting card already shown there,
+        /// so two meetings at the same time do not cover each other.
+        /// </summary>
+        public void PlaceInCorner(Point anchor)
+        {
+            Rectangle wa = Screen.FromPoint(anchor).WorkingArea;
+            int margin = Scale(20);
+            int gap = Scale(10);
+            int bottom = wa.Bottom - margin;
+            foreach (Form other in Application.OpenForms)
+            {
+                if (other == _form || !other.Visible) continue;
+                if (!(other is EarlyAlertForm) && !(other is LateJoinForm)) continue;
+                if (!wa.IntersectsWith(other.Bounds)) continue;
+                bottom = Math.Min(bottom, other.Top - gap);
+            }
+            int top = bottom - _form.Height;
+            if (top < wa.Top) top = wa.Bottom - margin - _form.Height;
+            _form.Location = new Point(wa.Right - _form.Width - margin, top);
+        }
+
         /// <summary>Scale for a window that will appear at <paramref name="screenPoint"/>.</summary>
         public static float FactorAt(Point screenPoint)
         {

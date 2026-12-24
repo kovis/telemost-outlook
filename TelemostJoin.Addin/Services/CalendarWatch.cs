@@ -125,6 +125,8 @@ namespace TelemostJoin.Addin.Services
         void OnCalendarChanged(object item)
         {
             if (_stopped || item == null || _ignoreCalendar) return;
+            // The organizer may add or replace the Telemost link after the body was read.
+            _bodyCache.Clear();
             _forcePublish = true;
             Scan();
         }

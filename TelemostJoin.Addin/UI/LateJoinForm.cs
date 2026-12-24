@@ -26,7 +26,6 @@ namespace TelemostJoin.Addin.UI
             Text = "Вовремя";
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
-            TopMost = true;
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
             Font = PopupDpi.Px(9f, FontStyle.Regular);
@@ -118,8 +117,7 @@ namespace TelemostJoin.Addin.UI
             Point anchor = Cursor.Position;
             _dpi = new PopupDpi(this);
             _dpi.Apply(PopupDpi.FactorAt(anchor));
-            Rectangle wa = Screen.FromPoint(anchor).WorkingArea;
-            Location = new Point(wa.Right - Width - _dpi.Scale(20), wa.Bottom - Height - _dpi.Scale(20));
+            _dpi.PlaceInCorner(anchor);
 
             Tick();
             _clock = new Timer();
@@ -149,6 +147,7 @@ namespace TelemostJoin.Addin.UI
                 const int CS_DROPSHADOW = 0x00020000;
                 CreateParams cp = base.CreateParams;
                 cp.ClassStyle |= CS_DROPSHADOW;
+                cp.ExStyle |= 0x00000008; // WS_EX_TOPMOST: the TopMost property would activate the window
                 return cp;
             }
         }
