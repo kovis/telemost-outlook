@@ -59,6 +59,7 @@ namespace Vovremya.Tray
         readonly List<LateJoinForm> _late = new List<LateJoinForm>();
         readonly Icon _appIcon;
         readonly ContextMenuStrip _menu;
+        readonly UpdateNotifier _updates;
         Icon _drawn;
         string _badge;
         bool _inTick;
@@ -85,6 +86,9 @@ namespace Vovremya.Tray
             _clock.Interval = 1000;
             _clock.Tick += OnTick;
             _clock.Start();
+
+            _updates = new UpdateNotifier(OutlookPresence.IsAlive);
+            _updates.Start();
         }
 
         void OnIconMouseUp(object sender, MouseEventArgs e)
@@ -125,6 +129,12 @@ namespace Vovremya.Tray
         {
             _menu.Items.Clear();
             if (AddOngoing(_menu) > 0) _menu.Items.Add(new ToolStripSeparator());
+            UpdateInfo known = _updates.Known;
+            var update = new ToolStripMenuItem(known != null
+                ? "Обновить до " + UpdateCheck.Show(known.Version)
+                : "Проверить обновления");
+            update.Click += delegate { OnUpdateClick(); };
+            _menu.Items.Add(update);
             var exit = new ToolStripMenuItem("Выход");
             exit.Click += delegate { Quit(); };
             _menu.Items.Add(exit);
@@ -168,6 +178,28 @@ namespace Vovremya.Tray
             return list;
         }
 
+        void OnUpdateClick()
+        {
+            if (_updates.Known != null)
+            {
+                _updates.Show(_updates.Known);
+                return;
+            }
+            _updates.CheckNow(delegate(UpdateInfo info, Exception error)
+            {
+                if (_quit) return;
+                if (info != null)
+                {
+                    _updates.Show(info);
+                    return;
+                }
+                if (error != null)
+                    _icon.ShowBalloonTip(5000, "Вовремя", "Не удалось проверить обновления. Проверьте интернет и попробуйте позже.", ToolTipIcon.Warning);
+                else
+                    _icon.ShowBalloonTip(5000, "Вовремя", "Установлена последняя версия " + UpdateCheck.Show(UpdateCheck.Current) + ".", ToolTipIcon.Info);
+            });
+        }
+
         void Quit()
         {
             if (_quit) return;
@@ -178,6 +210,7 @@ namespace Vovremya.Tray
         protected override void ExitThreadCore()
         {
             try { _clock.Stop(); _clock.Dispose(); } catch { }
+            try { _updates.Dispose(); } catch { }
             CloseAlerts(true);
             CloseLate();
             Icon shown = _icon.Icon;

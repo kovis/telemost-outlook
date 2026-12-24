@@ -21,6 +21,7 @@ namespace TelemostJoin.Addin
     {
         Outlook.Application _app;
         CalendarWatch _watch;
+        UpdateNotifier _updates;
 
         const string ExplorerRibbon =
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
@@ -48,6 +49,15 @@ namespace TelemostJoin.Addin
             {
                 AddinLog.Error("OnConnection", ex);
             }
+            try
+            {
+                _updates = new UpdateNotifier(null);
+                _updates.Start();
+            }
+            catch (Exception ex)
+            {
+                AddinLog.Error("Обновления", ex);
+            }
         }
 
         public void OnDisconnection(ext_DisconnectMode removeMode, ref Array custom)
@@ -56,12 +66,14 @@ namespace TelemostJoin.Addin
             try
             {
                 if (_watch != null) _watch.Dispose();
+                if (_updates != null) _updates.Dispose();
             }
             catch (Exception ex)
             {
                 AddinLog.Error("OnDisconnection", ex);
             }
             _watch = null;
+            _updates = null;
             _app = null;
         }
 

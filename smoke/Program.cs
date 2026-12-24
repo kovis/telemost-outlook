@@ -106,6 +106,25 @@ namespace TelemostJoin.Smoke
                 try { Directory.Delete(dir, true); } catch { }
             }
 
+            if (UpdateCheck.ParseVersion("v1.2.10") <= UpdateCheck.ParseVersion("1.2.9")) Fail("version 1.2.10 > 1.2.9");
+            if (UpdateCheck.ParseVersion("v1.2.5") != UpdateCheck.ParseVersion("1.2.5.0")) Fail("version v1.2.5 == 1.2.5.0");
+            if (UpdateCheck.ParseVersion("v1.3.0-beta") != new Version(1, 3, 0)) Fail("version suffix");
+            if (UpdateCheck.ParseVersion("latest") != null) Fail("version garbage");
+            const string release = "{\"tag_name\":\"v1.2.6\",\"html_url\":\"https://github.com/kovis/telemost-outlook/releases/tag/v1.2.6\","
+                + "\"assets\":[{\"name\":\"notes.txt\",\"size\":10,\"browser_download_url\":\"https://github.com/kovis/telemost-outlook/releases/download/v1.2.6/notes.txt\"},"
+                + "{\"name\":\"Vovremya-setup.exe\",\"size\":140288,\"browser_download_url\":\"https://github.com/kovis/telemost-outlook/releases/download/v1.2.6/Vovremya-setup.exe\"}]}";
+            UpdateInfo info = UpdateCheck.ParseRelease(release);
+            if (info == null) Fail("release not parsed");
+            else
+            {
+                if (info.Version != new Version(1, 2, 6)) Fail("release version");
+                if (info.Size != 140288) Fail("release size");
+                if (!info.DownloadUrl.EndsWith("/v1.2.6/Vovremya-setup.exe", StringComparison.Ordinal)) Fail("release url");
+            }
+            const string foreign = "{\"tag_name\":\"v9.9.9\",\"assets\":[{\"name\":\"Vovremya-setup.exe\",\"size\":1,"
+                + "\"browser_download_url\":\"https://example.com/Vovremya-setup.exe\"}]}";
+            if (UpdateCheck.ParseRelease(foreign) != null) Fail("foreign download host accepted");
+
             if (_fails > 0)
             {
                 Console.WriteLine("FAIL " + _fails);

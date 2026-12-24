@@ -29,7 +29,7 @@ namespace TelemostJoin.Addin.UI
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.None;
             Font = PopupDpi.Px(10f, FontStyle.Regular);
-            ClientSize = new Size(460, 404);
+            ClientSize = new Size(460, 428);
 
             JoinSettings s = JoinSettings.Load();
 
@@ -83,9 +83,48 @@ namespace TelemostJoin.Addin.UI
                 catch { }
             };
 
+            var updates = new LinkLabel();
+            updates.Text = "Проверить обновления";
+            updates.AutoSize = true;
+            updates.Font = PopupDpi.Px(9f, FontStyle.Regular);
+            updates.LinkColor = Color.FromArgb(34, 120, 70);
+            updates.ActiveLinkColor = Color.FromArgb(24, 90, 52);
+            updates.DisabledLinkColor = Color.FromArgb(120, 124, 132);
+            updates.Location = new Point(16, 332);
+            UpdateInfo found = null;
+            updates.LinkClicked += delegate
+            {
+                if (found != null)
+                {
+                    new UpdateForm(found).Show();
+                    return;
+                }
+                updates.Enabled = false;
+                updates.Text = "Проверяю…";
+                UpdateNotifier.CheckAsync(this, delegate(UpdateInfo info, Exception error)
+                {
+                    if (IsDisposed) return;
+                    updates.Enabled = true;
+                    if (error != null)
+                    {
+                        updates.Text = "Не удалось проверить, повторить";
+                        return;
+                    }
+                    if (info == null)
+                    {
+                        updates.Text = "Установлена последняя версия";
+                        updates.Enabled = false;
+                        return;
+                    }
+                    found = info;
+                    updates.Text = "Обновить до " + UpdateCheck.Show(info.Version);
+                    new UpdateForm(info).Show();
+                });
+            };
+
             var preview = new Button();
             preview.Text = "Показать, как сработает";
-            preview.Location = new Point(16, 348);
+            preview.Location = new Point(16, 372);
             preview.Size = new Size(188, 32);
             preview.Click += delegate
             {
@@ -95,14 +134,14 @@ namespace TelemostJoin.Addin.UI
 
             var ok = new Button();
             ok.Text = "Сохранить";
-            ok.Location = new Point(248, 348);
+            ok.Location = new Point(248, 372);
             ok.Size = new Size(96, 32);
             ok.Click += delegate { SaveAndClose(); };
 
             var cancel = new Button();
             cancel.Text = "Отмена";
             cancel.DialogResult = DialogResult.Cancel;
-            cancel.Location = new Point(352, 348);
+            cancel.Location = new Point(352, 372);
             cancel.Size = new Size(92, 32);
 
             AcceptButton = ok;
@@ -121,6 +160,7 @@ namespace TelemostJoin.Addin.UI
             Controls.Add(graceMin);
             Controls.Add(version);
             Controls.Add(page);
+            Controls.Add(updates);
             Controls.Add(preview);
             Controls.Add(ok);
             Controls.Add(cancel);
@@ -184,7 +224,7 @@ namespace TelemostJoin.Addin.UI
                 }
             }
             catch { }
-            return "Версия 1.2.5";
+            return "Версия 1.2.6";
         }
 
         void SaveAndClose()

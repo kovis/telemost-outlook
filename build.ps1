@@ -35,7 +35,9 @@ $sources = @(
     "Services\MeetingSchedule.cs",
     "Services\TrayLaunch.cs",
     "Services\CalendarWatch.cs",
+    "Services\UpdateCheck.cs",
     "UI\PopupDpi.cs",
+    "UI\UpdateForm.cs",
     "UI\EarlyAlertForm.cs",
     "UI\LateJoinForm.cs",
     "UI\SettingsForm.cs"
@@ -45,7 +47,7 @@ $rsp.Add("/target:library")
 $rsp.Add("/platform:anycpu")
 $rsp.Add("/optimize+")
 $rsp.Add('/out:"' + $dll + '"')
-foreach ($r in @("$fx\System.dll", "$fx\System.Core.dll", "$fx\System.Drawing.dll", "$fx\System.Windows.Forms.dll")) {
+foreach ($r in @("$fx\System.dll", "$fx\System.Core.dll", "$fx\System.Drawing.dll", "$fx\System.Windows.Forms.dll", "$fx\System.Web.Extensions.dll")) {
     $rsp.Add('/reference:"' + $r + '"')
 }
 $rsp.Add('/link:"' + $outlook + '"')
@@ -69,8 +71,10 @@ $smokeRsp.Add("/platform:anycpu")
 $smokeRsp.Add('/out:"' + $smoke + '"')
 $smokeRsp.Add('/reference:"' + $fx + '\System.dll"')
 $smokeRsp.Add('/reference:"' + $fx + '\System.Core.dll"')
+$smokeRsp.Add('/reference:"' + $fx + '\System.Web.Extensions.dll"')
 foreach ($s in @(
     "Services\AddinLog.cs",
+    "Services\UpdateCheck.cs",
     "Services\JoinSettings.cs",
     "Services\JoinState.cs",
     "Services\TelemostLinks.cs",

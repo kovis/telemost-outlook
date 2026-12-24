@@ -73,7 +73,7 @@ namespace TelemostJoin.Addin.UI
             foreach (Form other in Application.OpenForms)
             {
                 if (other == _form || !other.Visible) continue;
-                if (!(other is EarlyAlertForm) && !(other is LateJoinForm)) continue;
+                if (!(other is EarlyAlertForm) && !(other is LateJoinForm) && !(other is UpdateForm)) continue;
                 if (!wa.IntersectsWith(other.Bounds)) continue;
                 bottom = Math.Min(bottom, other.Top - gap);
             }

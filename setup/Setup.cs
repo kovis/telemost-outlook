@@ -16,11 +16,147 @@ namespace Vovremya.Setup
         const string AssemblyName = "TelemostJoin.Addin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null";
 
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm());
+            bool update = Array.Exists(args, a => string.Equals(a, "/update", StringComparison.OrdinalIgnoreCase));
+            Application.Run(update ? (Form)new UpdateWaitForm() : new SetupForm());
+        }
+
+        static string OwnVersion()
+        {
+            try
+            {
+                string v = FileVersionInfo.GetVersionInfo(Application.ExecutablePath).ProductVersion;
+                if (!string.IsNullOrEmpty(v)) return v;
+            }
+            catch { }
+            return "";
+        }
+
+        static bool OutlookRunning()
+        {
+            try { return Process.GetProcessesByName("OUTLOOK").Length > 0; }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Started by the add-in or the tray with /update. Outlook keeps the add-in DLL locked,
+        /// so wait until it exits, then install silently and keep the tray choice.
+        /// </summary>
+        sealed class UpdateWaitForm : Form
+        {
+            readonly Timer _poll;
+            readonly string _version;
+            bool _waited;
+            bool _done;
+
+            public UpdateWaitForm()
+            {
+                _version = OwnVersion();
+                Text = "Вовремя — обновление";
+                FormBorderStyle = FormBorderStyle.FixedDialog;
+                MaximizeBox = false;
+                StartPosition = FormStartPosition.CenterScreen;
+                Font = new Font("Segoe UI", 10f);
+                ClientSize = new Size(420, 148);
+                try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+                catch { }
+
+                var lead = new Label();
+                lead.Text = "Обновление «Вовремя» до версии " + _version + " установится, как только вы выйдете из Outlook: Файл → Выход.";
+                lead.Location = new Point(16, 16);
+                lead.Size = new Size(388, 64);
+
+                var cancel = new Button();
+                cancel.Text = "Отменить";
+                cancel.Location = new Point(292, 96);
+                cancel.Size = new Size(112, 34);
+                cancel.Click += delegate { Close(); };
+                CancelButton = cancel;
+
+                Controls.Add(lead);
+                Controls.Add(cancel);
+
+                _poll = new Timer();
+                _poll.Interval = 300;
+                _poll.Tick += OnPoll;
+                _poll.Start();
+            }
+
+            void OnPoll(object sender, EventArgs e)
+            {
+                if (_done) return;
+                if (OutlookRunning())
+                {
+                    _waited = true;
+                    _poll.Interval = 2000;
+                    return;
+                }
+                _done = true;
+                _poll.Stop();
+                // Outlook may still be releasing the DLL right after its process list entry disappears.
+                if (_waited) System.Threading.Thread.Sleep(1500);
+                try
+                {
+                    Install(TrayWasOn(), true);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Не удалось обновить «Вовремя»: " + ex.Message + Environment.NewLine
+                        + "Запустите установщик ещё раз вручную.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Close();
+                    return;
+                }
+                Hide();
+                if (_waited)
+                {
+                    DialogResult open = MessageBox.Show("«Вовремя» обновлена до версии " + _version + ". Открыть Outlook?",
+                        Text, MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (open == DialogResult.Yes) StartOutlook();
+                }
+                else
+                {
+                    MessageBox.Show("«Вовремя» обновлена до версии " + _version + ".",
+                        Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                Close();
+            }
+
+            protected override void OnShown(EventArgs e)
+            {
+                base.OnShown(e);
+                if (!OutlookRunning()) Hide();
+            }
+        }
+
+        static bool TrayWasOn()
+        {
+            try
+            {
+                string flag = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "TelemostJoin", "tray.on");
+                return File.Exists(flag) && File.ReadAllText(flag).Trim() == "1";
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static void StartOutlook()
+        {
+            try
+            {
+                string path = FindOutlook();
+                var start = new ProcessStartInfo();
+                start.FileName = string.IsNullOrEmpty(path) ? "outlook.exe" : path;
+                start.UseShellExecute = true;
+                Process.Start(start);
+            }
+            catch { }
         }
 
         sealed class SetupForm : Form
@@ -84,7 +220,7 @@ namespace Vovremya.Setup
                         return;
                     }
                     if (remove) Uninstall();
-                    else Install(tray);
+                    else Install(tray, false);
                 }
                 catch (Exception ex)
                 {
@@ -93,7 +229,7 @@ namespace Vovremya.Setup
             }
         }
 
-        static void Install(bool tray)
+        static void Install(bool tray, bool quiet)
         {
             string deploy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TelemostJoin");
             Directory.CreateDirectory(deploy);
@@ -144,6 +280,7 @@ namespace Vovremya.Setup
             if (!string.Equals(Path.GetFullPath(self), Path.GetFullPath(installedExe), StringComparison.OrdinalIgnoreCase))
                 File.Copy(self, installedExe, true);
             CreateShortcut(ShortcutPath(), installedExe);
+            if (quiet) return;
 
             string done = tray
                 ? "Готово. Откройте Outlook: кнопка «Вовремя» на вкладке Календарь. Окно будет появляться и при закрытом Outlook — значок в трее."
