@@ -106,6 +106,11 @@ namespace TelemostJoin.Smoke
                 try { Directory.Delete(dir, true); } catch { }
             }
 
+            const long micStart = 134388750840799667;
+            if (MicrophoneUse.IsActive(0, 0)) Fail("mic never used looks active");
+            if (!MicrophoneUse.IsActive(micStart, 0)) Fail("mic in use not detected");
+            if (MicrophoneUse.IsActive(micStart, micStart + 1)) Fail("mic released looks active");
+
             if (UpdateCheck.ParseVersion("v1.2.10") <= UpdateCheck.ParseVersion("1.2.9")) Fail("version 1.2.10 > 1.2.9");
             if (UpdateCheck.ParseVersion("v1.2.5") != UpdateCheck.ParseVersion("1.2.5.0")) Fail("version v1.2.5 == 1.2.5.0");
             if (UpdateCheck.ParseVersion("v1.3.0-beta") != new Version(1, 3, 0)) Fail("version suffix");

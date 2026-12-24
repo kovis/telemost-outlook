@@ -30,6 +30,7 @@ $sources = @(
     "Services\TelemostLinks.cs",
     "Services\JoinPlan.cs",
     "Services\TelemostLauncher.cs",
+    "Services\MicrophoneUse.cs",
     "Services\AlarmSound.cs",
     "Services\OutlookPresence.cs",
     "Services\MeetingSchedule.cs",
@@ -75,6 +76,7 @@ $smokeRsp.Add('/reference:"' + $fx + '\System.Web.Extensions.dll"')
 foreach ($s in @(
     "Services\AddinLog.cs",
     "Services\UpdateCheck.cs",
+    "Services\MicrophoneUse.cs",
     "Services\JoinSettings.cs",
     "Services\JoinState.cs",
     "Services\TelemostLinks.cs",
@@ -128,40 +130,46 @@ $setupRspPath = Join-Path $outDir "setup.rsp"
 if ($LASTEXITCODE -ne 0) { throw "setup csc failed: $LASTEXITCODE" }
 Write-Host "Installer: $setup"
 
-try {
-    Copy-Item $tray (Join-Path $deploy "Vovremya.exe") -Force
-    Write-Host "Tray: $deploy\Vovremya.exe"
-}
-catch {
-    Write-Warning "Tray exe is locked. Exit the Вовремя tray icon and build again."
-}
-
+# The tray exe calls into the add-in DLL, so the two are deployed together or not at all:
+# a new tray next to an old DLL fails with MissingMethodException.
 $deployDll = Join-Path $deploy "TelemostJoin.Addin.dll"
+$deployTray = Join-Path $deploy "Vovremya.exe"
+$dllDeployed = $false
+$trayDeployed = $false
 try {
-    Copy-Item $dll $deployDll -Force
-    Copy-Item $extGac (Join-Path $deploy "Extensibility.dll") -Force
+    Copy-Item $dll $deployDll -Force -ErrorAction Stop
+    Copy-Item $extGac (Join-Path $deploy "Extensibility.dll") -Force -ErrorAction Stop
     Write-Host "Deployed: $deployDll"
+    $dllDeployed = $true
+    Copy-Item $tray $deployTray -Force -ErrorAction Stop
+    Write-Host "Tray: $deployTray"
+    $trayDeployed = $true
 }
-catch {
-    $pending = $deployDll + ".new"
-    Copy-Item $dll $pending -Force
+catch { }
+
+if (-not $trayDeployed) {
+    if (-not $dllDeployed) { Copy-Item $dll ($deployDll + ".new") -Force }
+    Copy-Item $tray ($deployTray + ".new") -Force
     $swap = Join-Path $deploy "Apply-NewDll.ps1"
     @'
-$dll = Join-Path $env:LOCALAPPDATA "TelemostJoin\TelemostJoin.Addin.dll"
-$new = $dll + ".new"
-if (-not (Test-Path $new)) { exit 0 }
+$dir = Join-Path $env:LOCALAPPDATA "TelemostJoin"
+$files = @("TelemostJoin.Addin.dll", "Vovremya.exe" | ForEach-Object { Join-Path $dir $_ } | Where-Object { Test-Path ($_ + ".new") })
+if ($files.Count -eq 0) { exit 0 }
 for ($i = 0; $i -lt 300; $i++) {
   try {
-    Copy-Item $new $dll -Force -ErrorAction Stop
-    Remove-Item $new -Force
-    Write-Host "Swapped TelemostJoin.Addin.dll"
+    foreach ($f in $files) { [IO.File]::Open($f, "Open", "ReadWrite", "None").Close() }
+    foreach ($f in $files) {
+      Copy-Item ($f + ".new") $f -Force -ErrorAction Stop
+      Remove-Item ($f + ".new") -Force
+    }
+    Write-Host "Swapped the add-in DLL and the tray exe"
     exit 0
   } catch { Start-Sleep -Seconds 2 }
 }
-Write-Host "Still locked. Quit Outlook completely, then run this script again."
+Write-Host "Still locked. Quit Outlook and the Вовремя tray icon, then run this script again."
 exit 1
 '@ | Set-Content -LiteralPath $swap -Encoding UTF8
-    Write-Warning "DLL locked. Close Outlook completely; Apply-NewDll.ps1 will replace it."
+    Write-Warning "Add-in files are locked. Quit Outlook and the Вовремя tray icon; Apply-NewDll.ps1 will replace both."
     Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile","-ExecutionPolicy","Bypass","-File",$swap -WindowStyle Hidden
 }
 Write-Host "Built: $dll"

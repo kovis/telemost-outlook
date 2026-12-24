@@ -21,6 +21,12 @@ namespace TelemostJoin.Addin.UI
         readonly PopupDpi _dpi;
 
         public SettingsForm()
+            : this(true)
+        {
+        }
+
+        /// <param name="canPreview">False in the tray: the preview needs the Outlook calendar.</param>
+        public SettingsForm(bool canPreview)
         {
             Text = "Вовремя";
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -126,6 +132,7 @@ namespace TelemostJoin.Addin.UI
             preview.Text = "Показать, как сработает";
             preview.Location = new Point(16, 372);
             preview.Size = new Size(188, 32);
+            preview.Visible = canPreview;
             preview.Click += delegate
             {
                 PreviewRequested = true;
@@ -143,6 +150,7 @@ namespace TelemostJoin.Addin.UI
             cancel.DialogResult = DialogResult.Cancel;
             cancel.Location = new Point(352, 372);
             cancel.Size = new Size(92, 32);
+            cancel.Click += delegate { Close(); };
 
             AcceptButton = ok;
             CancelButton = cancel;
@@ -224,7 +232,7 @@ namespace TelemostJoin.Addin.UI
                 }
             }
             catch { }
-            return "Версия 1.2.6";
+            return "Версия 1.2.7";
         }
 
         void SaveAndClose()

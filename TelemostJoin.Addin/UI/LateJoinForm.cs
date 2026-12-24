@@ -10,6 +10,7 @@ namespace TelemostJoin.Addin.UI
         readonly DateTime _start;
         readonly DateTime _end;
         readonly Label _count;
+        readonly Label _eyebrow;
         readonly Timer _clock;
         readonly PopupDpi _dpi;
         public bool SkipRequested;
@@ -34,14 +35,14 @@ namespace TelemostJoin.Addin.UI
             DoubleBuffered = true;
             ClientSize = new Size(360, 132);
 
-            var eyebrow = new Label();
-            eyebrow.Text = "Вовремя на встречу";
-            eyebrow.Font = PopupDpi.Px(8f, FontStyle.Regular);
-            eyebrow.ForeColor = Green;
-            eyebrow.BackColor = Color.White;
-            eyebrow.AutoSize = false;
-            eyebrow.Location = new Point(16, 12);
-            eyebrow.Size = new Size(280, 16);
+            _eyebrow = new Label();
+            _eyebrow.Text = "Вовремя на встречу";
+            _eyebrow.Font = PopupDpi.Px(8f, FontStyle.Regular);
+            _eyebrow.ForeColor = Green;
+            _eyebrow.BackColor = Color.White;
+            _eyebrow.AutoSize = false;
+            _eyebrow.Location = new Point(16, 12);
+            _eyebrow.Size = new Size(280, 16);
 
             var title = new Label();
             title.Text = Trim(subject);
@@ -99,7 +100,7 @@ namespace TelemostJoin.Addin.UI
 
             AcceptButton = open;
             CancelButton = later;
-            Controls.Add(eyebrow);
+            Controls.Add(_eyebrow);
             Controls.Add(title);
             Controls.Add(close);
             Controls.Add(_count);
@@ -109,7 +110,7 @@ namespace TelemostJoin.Addin.UI
             Controls.Add(skip);
 
             MouseDown += BeginDrag;
-            eyebrow.MouseDown += BeginDrag;
+            _eyebrow.MouseDown += BeginDrag;
             title.MouseDown += BeginDrag;
             _count.MouseDown += BeginDrag;
             hint.MouseDown += BeginDrag;
@@ -133,6 +134,12 @@ namespace TelemostJoin.Addin.UI
             };
             _clock.Start();
             FormClosed += delegate { try { _clock.Stop(); _clock.Dispose(); } catch { } };
+        }
+
+        /// <summary>Tells why the card came without the alarm.</summary>
+        public void ShowSilenced()
+        {
+            _eyebrow.Text = "Вовремя на встречу · без звука: идёт звонок";
         }
 
         protected override bool ShowWithoutActivation

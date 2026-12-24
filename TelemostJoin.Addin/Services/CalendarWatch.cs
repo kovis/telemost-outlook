@@ -535,7 +535,7 @@ namespace TelemostJoin.Addin.Services
                             _snoozeUntil[hit.Key] = snooze.Value;
                     }
                 };
-                if (settings.PlaySound) AlarmSound.PlayBurst();
+                if (settings.PlaySound && !AlarmSound.TryPlayBurst()) form.ShowSilenced();
                 form.Show();
             }
             catch (Exception ex)

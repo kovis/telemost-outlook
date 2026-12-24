@@ -16,6 +16,7 @@ namespace TelemostJoin.Addin.UI
         readonly DateTime _start;
         readonly bool _playSound;
         readonly Label _count;
+        readonly Label _eyebrow;
         readonly Label _hint;
         readonly Button _snooze;
         readonly Timer _clock;
@@ -50,14 +51,14 @@ namespace TelemostJoin.Addin.UI
             ClientSize = new Size(360, 132);
             Padding = new Padding(0);
 
-            var eyebrow = new Label();
-            eyebrow.Text = "Вовремя на встречу";
-            eyebrow.Font = PopupDpi.Px(8f, FontStyle.Regular);
-            eyebrow.ForeColor = Green;
-            eyebrow.BackColor = Color.White;
-            eyebrow.AutoSize = false;
-            eyebrow.Location = new Point(16, 12);
-            eyebrow.Size = new Size(280, 16);
+            _eyebrow = new Label();
+            _eyebrow.Text = "Вовремя на встречу";
+            _eyebrow.Font = PopupDpi.Px(8f, FontStyle.Regular);
+            _eyebrow.ForeColor = Green;
+            _eyebrow.BackColor = Color.White;
+            _eyebrow.AutoSize = false;
+            _eyebrow.Location = new Point(16, 12);
+            _eyebrow.Size = new Size(280, 16);
 
             var title = new Label();
             title.Text = Trim(subject);
@@ -125,7 +126,7 @@ namespace TelemostJoin.Addin.UI
             skip.Click += delegate { SkipRequested = true; Close(); };
 
             AcceptButton = open;
-            Controls.Add(eyebrow);
+            Controls.Add(_eyebrow);
             Controls.Add(title);
             Controls.Add(close);
             Controls.Add(_count);
@@ -144,7 +145,7 @@ namespace TelemostJoin.Addin.UI
             }
 
             MouseDown += BeginDrag;
-            eyebrow.MouseDown += BeginDrag;
+            _eyebrow.MouseDown += BeginDrag;
             title.MouseDown += BeginDrag;
             _count.MouseDown += BeginDrag;
             _hint.MouseDown += BeginDrag;
@@ -156,7 +157,7 @@ namespace TelemostJoin.Addin.UI
 
             if ((_start - DateTime.Now).TotalSeconds <= 20) _finalBurst = true;
             TickCount(DateTime.Now);
-            if (_playSound) AlarmSound.PlayBurst();
+            if (_playSound && !AlarmSound.TryPlayBurst()) ShowSilenced();
             _clock = new Timer();
             _clock.Interval = 1000;
             _clock.Tick += OnTick;
@@ -165,6 +166,12 @@ namespace TelemostJoin.Addin.UI
         }
 
         public event EventHandler StartReached;
+
+        /// <summary>Tells why the card came without the alarm.</summary>
+        public void ShowSilenced()
+        {
+            _eyebrow.Text = "Вовремя на встречу · без звука: идёт звонок";
+        }
 
         static readonly Color Green = Color.FromArgb(34, 176, 90);
         static readonly Color LateRed = Color.FromArgb(214, 40, 40);
@@ -289,7 +296,7 @@ namespace TelemostJoin.Addin.UI
             {
                 _finalBurst = true;
                 Flash();
-                if (_playSound) AlarmSound.PlayBurst();
+                if (_playSound && !AlarmSound.TryPlayBurst()) ShowSilenced();
             }
         }
 

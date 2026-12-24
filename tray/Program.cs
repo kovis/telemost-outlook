@@ -60,6 +60,7 @@ namespace Vovremya.Tray
         readonly Icon _appIcon;
         readonly ContextMenuStrip _menu;
         readonly UpdateNotifier _updates;
+        SettingsForm _settings;
         Icon _drawn;
         string _badge;
         bool _inTick;
@@ -129,6 +130,9 @@ namespace Vovremya.Tray
         {
             _menu.Items.Clear();
             if (AddOngoing(_menu) > 0) _menu.Items.Add(new ToolStripSeparator());
+            var settings = new ToolStripMenuItem("Настройки…");
+            settings.Click += delegate { ShowSettings(); };
+            _menu.Items.Add(settings);
             UpdateInfo known = _updates.Known;
             var update = new ToolStripMenuItem(known != null
                 ? "Обновить до " + UpdateCheck.Show(known.Version)
@@ -178,6 +182,24 @@ namespace Vovremya.Tray
             return list;
         }
 
+        /// <summary>
+        /// Non-modal, so meeting cards keep coming while the window is open.
+        /// Settings live in the same settings.txt the add-in reads.
+        /// </summary>
+        void ShowSettings()
+        {
+            if (_settings != null && !_settings.IsDisposed)
+            {
+                if (_settings.WindowState == FormWindowState.Minimized) _settings.WindowState = FormWindowState.Normal;
+                _settings.Activate();
+                return;
+            }
+            _settings = new SettingsForm(false);
+            _settings.FormClosed += delegate { _settings = null; };
+            _settings.Show();
+            _settings.Activate();
+        }
+
         void OnUpdateClick()
         {
             if (_updates.Known != null)
@@ -211,6 +233,7 @@ namespace Vovremya.Tray
         {
             try { _clock.Stop(); _clock.Dispose(); } catch { }
             try { _updates.Dispose(); } catch { }
+            try { if (_settings != null && !_settings.IsDisposed) _settings.Close(); } catch { }
             CloseAlerts(true);
             CloseLate();
             Icon shown = _icon.Icon;
@@ -570,7 +593,7 @@ namespace Vovremya.Tray
                             _snoozeUntil[hit.Key] = snooze.Value;
                     }
                 };
-                if (settings.PlaySound) AlarmSound.PlayBurst();
+                if (settings.PlaySound && !AlarmSound.TryPlayBurst()) form.ShowSilenced();
                 form.Show();
             }
             catch (Exception ex)

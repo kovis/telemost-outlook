@@ -19,6 +19,18 @@ namespace TelemostJoin.Addin.Services
         };
         static SoundPlayer _player;
 
+        /// <summary>
+        /// Plays the burst unless the microphone is in use: on a call the alarm
+        /// would reach everyone else through the user's microphone.
+        /// </summary>
+        /// <returns>False when the sound was skipped because of a call.</returns>
+        public static bool TryPlayBurst()
+        {
+            if (MicrophoneUse.InUse()) return false;
+            PlayBurst();
+            return true;
+        }
+
         public static void PlayBurst()
         {
             try
