@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -20,6 +20,7 @@ namespace TelemostJoin.Addin.UI
         readonly Button _snooze;
         readonly Timer _clock;
         readonly bool _customHint;
+        readonly PopupDpi _dpi;
         bool _finalBurst;
         bool _startFired;
         bool _latePaint;
@@ -42,7 +43,8 @@ namespace TelemostJoin.Addin.UI
             ShowInTaskbar = false;
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
-            Font = new Font("Segoe UI", 9f);
+            AutoScaleMode = AutoScaleMode.None;
+            Font = PopupDpi.Px(9f, FontStyle.Regular);
             BackColor = Color.White;
             ForeColor = Color.FromArgb(28, 28, 28);
             DoubleBuffered = true;
@@ -51,7 +53,7 @@ namespace TelemostJoin.Addin.UI
 
             var eyebrow = new Label();
             eyebrow.Text = "Вовремя на встречу";
-            eyebrow.Font = new Font("Segoe UI", 8f);
+            eyebrow.Font = PopupDpi.Px(8f, FontStyle.Regular);
             eyebrow.ForeColor = Green;
             eyebrow.BackColor = Color.White;
             eyebrow.AutoSize = false;
@@ -60,11 +62,12 @@ namespace TelemostJoin.Addin.UI
 
             var title = new Label();
             title.Text = Trim(subject);
-            title.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
+            title.Font = PopupDpi.Px(11f, FontStyle.Bold);
             title.ForeColor = Color.FromArgb(28, 28, 28);
             title.BackColor = Color.White;
             title.AutoSize = false;
             title.UseMnemonic = false;
+            title.AutoEllipsis = true;
             title.Location = new Point(16, 28);
             title.Size = new Size(300, 22);
 
@@ -75,14 +78,14 @@ namespace TelemostJoin.Addin.UI
             close.FlatAppearance.MouseOverBackColor = Color.FromArgb(244, 245, 247);
             close.BackColor = Color.White;
             close.ForeColor = Color.FromArgb(140, 144, 152);
-            close.Font = new Font("Segoe UI", 12f);
+            close.Font = PopupDpi.Px(12f, FontStyle.Regular);
             close.Location = new Point(324, 8);
             close.Size = new Size(28, 28);
             close.Cursor = Cursors.Hand;
             close.Click += delegate { Close(); };
 
             _count = new Label();
-            _count.Font = new Font("Segoe UI", 18f, FontStyle.Bold);
+            _count.Font = PopupDpi.Px(18f, FontStyle.Bold);
             _count.ForeColor = Color.FromArgb(28, 28, 28);
             _count.BackColor = Color.White;
             _count.AutoSize = false;
@@ -95,7 +98,7 @@ namespace TelemostJoin.Addin.UI
             _hint.Text = _customHint
                 ? hintOverride
                 : "Откроется за " + JoinPlan.LeadSeconds + " секунд до начала";
-            _hint.Font = new Font("Segoe UI", 8.5f);
+            _hint.Font = PopupDpi.Px(8.5f, FontStyle.Regular);
             _hint.ForeColor = Color.FromArgb(120, 124, 132);
             _hint.BackColor = Color.White;
             _hint.AutoSize = false;
@@ -147,8 +150,11 @@ namespace TelemostJoin.Addin.UI
             _count.MouseDown += BeginDrag;
             _hint.MouseDown += BeginDrag;
 
-            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-            Location = new Point(wa.Right - Width - 20, wa.Bottom - Height - 20);
+            Point anchor = Cursor.Position;
+            _dpi = new PopupDpi(this);
+            _dpi.Apply(PopupDpi.FactorAt(anchor));
+            Rectangle wa = Screen.FromPoint(anchor).WorkingArea;
+            Location = new Point(wa.Right - Width - _dpi.Scale(20), wa.Bottom - Height - _dpi.Scale(20));
 
             if ((_start - DateTime.Now).TotalSeconds <= 20) _finalBurst = true;
             TickCount(DateTime.Now);
@@ -193,7 +199,17 @@ namespace TelemostJoin.Addin.UI
             using (var pen = new Pen(Color.FromArgb(232, 234, 238)))
                 e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
             using (var accent = new SolidBrush(_latePaint ? LateRed : Green))
-                e.Graphics.FillRectangle(accent, 0, 14, 3, 28);
+                e.Graphics.FillRectangle(accent, 0, _dpi.Scale(14), _dpi.Scale(3), _dpi.Scale(28));
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == PopupDpi.WM_DPICHANGED && _dpi != null)
+            {
+                _dpi.OnDpiChanged(ref m);
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         Button Pill(string text, Color back, Color fore, Color border, int x, int width)
@@ -208,16 +224,20 @@ namespace TelemostJoin.Addin.UI
                 : Color.FromArgb(246, 247, 249);
             button.BackColor = back;
             button.ForeColor = fore;
-            button.Font = new Font("Segoe UI", 8.5f);
+            button.Font = PopupDpi.Px(8.5f, FontStyle.Regular);
             button.Location = new Point(x, 96);
             button.Size = new Size(width, 26);
             button.Cursor = Cursors.Hand;
-            button.HandleCreated += delegate
-            {
-                IntPtr region = CreateRoundRectRgn(0, 0, button.Width + 1, button.Height + 1, 14, 14);
-                SetWindowRgn(button.Handle, region, true);
-            };
+            button.HandleCreated += delegate { RoundPill(button); };
+            button.SizeChanged += delegate { if (button.IsHandleCreated) RoundPill(button); };
             return button;
+        }
+
+        static void RoundPill(Button button)
+        {
+            int radius = Math.Max(2, button.Height * 14 / 26);
+            IntPtr region = CreateRoundRectRgn(0, 0, button.Width + 1, button.Height + 1, radius, radius);
+            SetWindowRgn(button.Handle, region, true);
         }
 
         void BeginDrag(object sender, MouseEventArgs e)

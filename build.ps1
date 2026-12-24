@@ -35,6 +35,7 @@ $sources = @(
     "Services\MeetingSchedule.cs",
     "Services\TrayLaunch.cs",
     "Services\CalendarWatch.cs",
+    "UI\PopupDpi.cs",
     "UI\EarlyAlertForm.cs",
     "UI\LateJoinForm.cs",
     "UI\SettingsForm.cs"
