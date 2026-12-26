@@ -232,7 +232,7 @@ namespace TelemostJoin.Addin.UI
                 }
             }
             catch { }
-            return "Версия 1.2.7";
+            return "Версия 1.2.8";
         }
 
         void SaveAndClose()

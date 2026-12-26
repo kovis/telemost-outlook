@@ -28,6 +28,7 @@ namespace TelemostJoin.Addin.Services
         readonly HashSet<string> _seen = new HashSet<string>(StringComparer.Ordinal);
         readonly Dictionary<string, string> _bodyCache = new Dictionary<string, string>(StringComparer.Ordinal);
         readonly Dictionary<string, int> _fails = new Dictionary<string, int>(StringComparer.Ordinal);
+        readonly List<string> _justCanceled = new List<string>();
         DateTime _armedFor = DateTime.MinValue;
         int _armCount;
         bool _inScan;
@@ -177,7 +178,9 @@ namespace TelemostJoin.Addin.Services
                     _forcePublish = false;
                     try { PublishSchedule(settings.SkipTentative, force); }
                     catch (Exception ex) { AddinLog.Error("Список встреч", ex); }
+                    DropCanceled();
                     List<Hit> hits = Collect(settings.SkipTentative);
+                    DropCanceled();
                     for (int i = 0; i < hits.Count; i++)
                         Consider(hits[i], settings);
                 }
@@ -250,13 +253,21 @@ namespace TelemostJoin.Addin.Services
                 object raw = filtered.GetFirst();
                 int n = 0;
                 int limit = alwaysReadBody ? 120 : MaxHits;
+                var doomed = new List<Outlook.AppointmentItem>();
                 while (raw != null && n < limit)
                 {
                     n++;
                     Outlook.AppointmentItem appt = raw as Outlook.AppointmentItem;
+                    bool hold = false;
                     try
                     {
-                        if (appt != null)
+                        if (appt != null && Cancelled(appt))
+                        {
+                            // Delete after the Restrict loop: deleting the current item skips the next one.
+                            doomed.Add(appt);
+                            hold = true;
+                        }
+                        else if (appt != null)
                         {
                             Hit hit = TryMap(appt, alwaysReadBody, skipTentative);
                             if (hit != null) hits.Add(hit);
@@ -268,9 +279,28 @@ namespace TelemostJoin.Addin.Services
                     }
                     finally
                     {
-                        Release(raw);
+                        if (!hold) Release(raw);
                     }
                     raw = filtered.GetNext();
+                }
+                for (int i = 0; i < doomed.Count; i++)
+                {
+                    Outlook.AppointmentItem appt = doomed[i];
+                    try
+                    {
+                        string subject = "";
+                        try { subject = appt.Subject; } catch { }
+                        appt.Delete();
+                        AddinLog.Info("Удалена отменённая встреча: " + subject);
+                    }
+                    catch (Exception ex)
+                    {
+                        AddinLog.Error("Удаление отменённой встречи", ex);
+                    }
+                    finally
+                    {
+                        Release(appt);
+                    }
                 }
                 if (n >= limit) AddinLog.Info("Остановлен просмотр на " + limit + " встречах");
                 if (first) AddinLog.Info("Ссылок Телемоста в окне: " + hits.Count);
@@ -285,6 +315,48 @@ namespace TelemostJoin.Addin.Services
             return hits;
         }
 
+        /// <summary>
+        /// A cancelled meeting stays on the calendar until somebody deletes it.
+        /// Remember its key so an open card can close, then the caller deletes the item.
+        /// The series master is never deleted: only this occurrence.
+        /// </summary>
+        bool Cancelled(Outlook.AppointmentItem appt)
+        {
+            if (appt.RecurrenceState == Outlook.OlRecurrenceState.olApptMaster) return false;
+            int status = 0;
+            try { status = (int)appt.MeetingStatus; } catch { }
+            string subject = null;
+            try { subject = appt.Subject; } catch { }
+            if (!JoinPlan.CanceledStatus(status) && !JoinPlan.CanceledSubject(subject)) return false;
+            string key = KeyOf(appt);
+            if (!string.IsNullOrEmpty(key)) _justCanceled.Add(key);
+            return true;
+        }
+
+        void DropCanceled()
+        {
+            for (int i = 0; i < _justCanceled.Count; i++)
+            {
+                string key = _justCanceled[i];
+                _prompts.Remove(key);
+                _snoozeUntil.Remove(key);
+                CloseAlert(key);
+            }
+            _justCanceled.Clear();
+        }
+
+        static string KeyOf(Outlook.AppointmentItem appt)
+        {
+            DateTime start = appt.Start;
+            string globalId = null;
+            try { globalId = appt.GlobalAppointmentID; } catch { }
+            if (string.IsNullOrEmpty(globalId))
+            {
+                try { globalId = appt.EntryID; } catch { }
+            }
+            return TelemostLinks.OccurrenceKey(globalId, start);
+        }
+
         Hit TryMap(Outlook.AppointmentItem appt, bool alwaysReadBody, bool skipTentative)
         {
             if (appt.RecurrenceState == Outlook.OlRecurrenceState.olApptMaster) return null;
@@ -292,7 +364,11 @@ namespace TelemostJoin.Addin.Services
             bool declined = false;
             bool tentative = false;
             bool notResponded = false;
-            try { canceled = appt.MeetingStatus == Outlook.OlMeetingStatus.olMeetingCanceled; } catch { }
+            try { canceled = JoinPlan.CanceledStatus((int)appt.MeetingStatus); } catch { }
+            if (!canceled)
+            {
+                try { canceled = JoinPlan.CanceledSubject(appt.Subject); } catch { }
+            }
             try { declined = appt.ResponseStatus == Outlook.OlResponseStatus.olResponseDeclined; } catch { }
             try { tentative = appt.ResponseStatus == Outlook.OlResponseStatus.olResponseTentative; } catch { }
             try { notResponded = appt.ResponseStatus == Outlook.OlResponseStatus.olResponseNotResponded; } catch { }

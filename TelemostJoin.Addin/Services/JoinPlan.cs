@@ -35,6 +35,31 @@ namespace TelemostJoin.Addin.Services
         }
 
         /// <summary>
+        /// 5 is olMeetingCanceled, 7 is olMeetingReceivedAndCanceled.
+        /// A received meeting that the organizer later cancels is 7, not 5.
+        /// </summary>
+        public static bool CanceledStatus(int meetingStatus)
+        {
+            return meetingStatus == 5 || meetingStatus == 7;
+        }
+
+        /// <summary>Outlook prefixes the subject when it keeps a cancelled meeting on the calendar.</summary>
+        public static bool CanceledSubject(string subject)
+        {
+            if (string.IsNullOrEmpty(subject)) return false;
+            string text = subject.TrimStart();
+            return Starts(text, "Отменено:")
+                || Starts(text, "Отмена:")
+                || Starts(text, "Canceled:")
+                || Starts(text, "Cancelled:");
+        }
+
+        static bool Starts(string text, string prefix)
+        {
+            return text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// Auto-open from a few seconds before the start through the grace
         /// window. Later, while the meeting still goes on, ask once.
         /// </summary>

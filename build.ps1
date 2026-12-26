@@ -80,6 +80,7 @@ foreach ($s in @(
     "Services\JoinSettings.cs",
     "Services\JoinState.cs",
     "Services\TelemostLinks.cs",
+    "Services\TelemostLauncher.cs",
     "Services\JoinPlan.cs",
     "Services\MeetingSchedule.cs"
 )) { $smokeRsp.Add('"' + (Join-Path $proj $s) + '"') }

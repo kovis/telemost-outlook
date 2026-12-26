@@ -43,6 +43,11 @@ namespace TelemostJoin.Smoke
             if (!JoinPlan.Skip(false, false, false, true, true)) Fail("tentative skipped");
             if (JoinPlan.Skip(false, false, false, true, false)) Fail("tentative kept");
             if (!JoinPlan.Skip(false, false, false, false, true, true)) Fail("not responded");
+            if (!JoinPlan.CanceledStatus(5) || !JoinPlan.CanceledStatus(7)) Fail("canceled status");
+            if (JoinPlan.CanceledStatus(1) || JoinPlan.CanceledStatus(3) || JoinPlan.CanceledStatus(0)) Fail("live status");
+            if (!JoinPlan.CanceledSubject("Отменено: стендап")) Fail("ru canceled subject");
+            if (!JoinPlan.CanceledSubject("  Canceled: standup")) Fail("en canceled subject");
+            if (JoinPlan.CanceledSubject("Обсудить отмену релиза")) Fail("subject merely mentions cancel");
 
             if (JoinPlan.ShouldWarn(start.AddMinutes(-3), start, 2)) Fail("warn too early");
             if (!JoinPlan.ShouldWarn(start.AddMinutes(-2), start, 2)) Fail("warn at 2");
@@ -105,6 +110,17 @@ namespace TelemostJoin.Smoke
             {
                 try { Directory.Delete(dir, true); } catch { }
             }
+
+            Expect(@"C:\Program Files\Yandex\YandexTelemost\YandexTelemost.exe",
+                TelemostLauncher.ExeFromCommand("\"C:\\Program Files\\Yandex\\YandexTelemost\\YandexTelemost.exe\" --conf-url=\"%1\""));
+            Expect(@"D:\Apps\YandexTelemost\YandexTelemost.exe",
+                TelemostLauncher.ExeFromCommand(@"D:\Apps\YandexTelemost\YandexTelemost.exe --conf-url=%1"));
+            Expect(null, TelemostLauncher.ExeFromCommand(null));
+            Expect(null, TelemostLauncher.ExeFromCommand("\""));
+            string telemost = TelemostLauncher.FindExe();
+            if (telemost != null && !telemost.EndsWith("YandexTelemost.exe", StringComparison.OrdinalIgnoreCase))
+                Fail("found exe is not YandexTelemost.exe: " + telemost);
+            Console.WriteLine("Telemost: " + (telemost ?? "not installed"));
 
             const long micStart = 134388750840799667;
             if (MicrophoneUse.IsActive(0, 0)) Fail("mic never used looks active");
